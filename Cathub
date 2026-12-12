@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Admin bypass + süreli anahtar + canlı sayaç
+-- OGDE — Admin bypass + süreli anahtar + kalıcı session + AntiFling + SafeMode + RiskMeter
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -15,13 +15,65 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- OGDE AUTH
 -- ============================================================
 local ADMIN_NAME = "Ahmetmuhammedpromax9"
-local KEY_LIST_URL = ""  -- pastebin raw URL (opsiyonel, global sync)
+local KEY_LIST_URL = ""
 local KEY_FILE = "OgdeKeys.json"
+local SESSION_FILE = "OgdeSession.json"
+local SESSION_PATHS = { "OgdeSession.json", "OgdeConfigs/Session.json", "ogde_sess.txt" }
 local isAdmin = (player.Name == ADMIN_NAME)
 local isAuthed = isAdmin
 local currentKey = nil
 local keyExp = 0
 local VALID_KEYS = {}
+
+local function saveSession(key, exp)
+	if not writefile then
+		warn("[Ogde] writefile yok! Session kaydedilemiyor.")
+		return
+	end
+	local data = HttpService:JSONEncode({ key = key, exp = exp })
+	for _, path in ipairs(SESSION_PATHS) do
+		pcall(function()
+			local folder = path:match("^(.+)/[^/]+$")
+			if folder and makefolder and not (isfolder and isfolder(folder)) then
+				pcall(makefolder, folder)
+			end
+			writefile(path, data)
+		end)
+	end
+end
+local function clearSession()
+	if not delfile then return end
+	for _, path in ipairs(SESSION_PATHS) do
+		pcall(function()
+			if isfile and isfile(path) then delfile(path) end
+		end)
+	end
+end
+local function loadSession()
+	if not (isfile and readfile) then
+		warn("[Ogde] isfile/readfile yok! Session yüklenemiyor.")
+		return
+	end
+	for _, path in ipairs(SESSION_PATHS) do
+		local ok = pcall(function()
+			if isfile(path) then
+				local content = readfile(path)
+				if content and content ~= "" then
+					local d = HttpService:JSONDecode(content)
+					if d and d.key and d.exp and d.exp > os.time() then
+						currentKey = d.key
+						keyExp = d.exp
+						isAuthed = true
+						print("[Ogde] Session yüklendi: " .. path)
+						return true
+					end
+				end
+			end
+		end)
+		if ok and isAuthed then return end
+	end
+	print("[Ogde] Kayıtlı session bulunamadı")
+end
 
 local function loadLocalKeys()
 	if not (isfile and readfile) then return end
@@ -48,6 +100,7 @@ local function loadRemoteKeys()
 end
 loadLocalKeys()
 loadRemoteKeys()
+loadSession()
 
 local function validateKey(key)
 	local e = VALID_KEYS[key]
@@ -82,9 +135,7 @@ local function generateKey(durationSec)
 	return key
 end
 
--- ============================================================
 -- CLEANUP
--- ============================================================
 if _G.OgdeCleanup then pcall(_G.OgdeCleanup) end
 for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth" }) do
 	local o = playerGui:FindFirstChild(n)
@@ -98,6 +149,7 @@ local PANEL = Color3.fromRGB(18, 18, 22)
 local ROW = Color3.fromRGB(26, 26, 31)
 local OFF = Color3.fromRGB(58, 58, 64)
 local RED = Color3.fromRGB(235, 50, 60)
+local BLUE = Color3.fromRGB(80, 160, 255)  -- Mavi
 local TEXT = Color3.fromRGB(255, 255, 255)
 local MUTED = Color3.fromRGB(150, 150, 158)
 
@@ -125,16 +177,15 @@ local S = {
 	EspOn = false, EspColor = PALETTE[2], EspHealth = true, EspTeam = true,
 	EspStyle = "Classic", EspDistance = 500,
 	BhopOn = false, BhopBoost = 50, BhopAuto = true,
-	NoclipOn = false,
+	NoclipOn = false, AntiFlingOn = false, AntiPushOn = false,
+	SafeMode = false, RiskMeterOn = true, RiskMeterX = 0.99, RiskMeterY = 0.01,
 	FlyOn = false, FlySpeed = 60,
 	SpeedOn = false, SpeedValue = 50, SpinOn = false, SpinSpeed = 720,
 	CarFlyOn = false, CarFlySpeed = 80,
 	CarSpeedOn = false, CarSpeedValue = 120,
-	AutoClickOn = false,
-	AutoClickCps = 10,
-	AutoClickPos = nil,
+	AutoClickOn = false, AutoClickCps = 10, AutoClickPos = nil,
 	ThemeColor = RED, MenuScale = 100,
-	ButtonEmoji = "🇦🇿",
+	ButtonEmoji = "OG",
 	ButtonImage = "",
 	QuickBtnShow = {},
 }
@@ -157,7 +208,7 @@ local function refreshAllVisuals()
 end
 
 ----------------------------------------------------------------
--- GUI (MENÜ)
+-- GUI
 ----------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "OgdeMenu"
@@ -252,6 +303,67 @@ keyTimer.TextSize = 12
 keyTimer.TextColor3 = MUTED
 keyTimer.TextXAlignment = Enum.TextXAlignment.Right
 keyTimer.Parent = body
+
+-- ============================================================
+-- RİSK METER
+-- ============================================================
+local riskMeter = Instance.new("TextLabel")
+riskMeter.Name = "RiskMeter"
+riskMeter.AnchorPoint = Vector2.new(1, 0)
+riskMeter.Position = UDim2.new(S.RiskMeterX, -10, S.RiskMeterY, 10)
+riskMeter.Size = UDim2.fromOffset(150, 28)
+riskMeter.BackgroundColor3 = PANEL
+riskMeter.BorderSizePixel = 0
+riskMeter.Font = Enum.Font.GothamBold
+riskMeter.TextSize = 12
+riskMeter.TextColor3 = MUTED
+riskMeter.Text = "🛡 Risk: 0%"
+riskMeter.ZIndex = 20
+riskMeter.Visible = false
+riskMeter.Parent = gui
+Instance.new("UICorner", riskMeter).CornerRadius = UDim.new(1, 0)
+local riskStroke = Instance.new("UIStroke", riskMeter)
+riskStroke.Color = S.ThemeColor
+riskStroke.Thickness = 1.5
+
+local function calcRisk()
+	local risk = 0
+	if S.AimOn then risk = risk + 15 end
+	if S.SilentAimOn then risk = risk + 25 end
+	if S.EspOn then risk = risk + 10 end
+	if S.FlyOn then risk = risk + 20 end
+	if S.NoclipOn then risk = risk + 15 end
+	if S.SpeedOn then risk = risk + 10 end
+	if S.CarFlyOn or S.CarSpeedOn then risk = risk + 15 end
+	if S.SilentWallbang or S.SilentWallbangv2 then risk = risk + 20 end
+	if S.SilentFullHS then risk = risk + 15 end
+	if S.AutoFire or S.SilentAutoFire then risk = risk + 10 end
+	if S.AutoClickOn then risk = risk + 5 end
+	if S.BhopOn then risk = risk + 5 end
+	if S.SafeMode then risk = risk * 0.4 end
+	return math.clamp(math.floor(risk), 0, 100)
+end
+
+RunService.RenderStepped:Connect(function()
+	if not isAuthed or not S.RiskMeterOn then riskMeter.Visible = false; return end
+	riskMeter.Visible = true
+	riskMeter.Position = UDim2.new(S.RiskMeterX, -10, S.RiskMeterY, 10)
+	local risk = calcRisk()
+	riskMeter.Text = "🛡 " .. risk .. "% Risk"
+	if risk < 25 then
+		riskMeter.TextColor3 = Color3.fromRGB(0, 255, 100)
+		riskStroke.Color = Color3.fromRGB(0, 255, 100)
+	elseif risk < 50 then
+		riskMeter.TextColor3 = Color3.fromRGB(255, 220, 60)
+		riskStroke.Color = Color3.fromRGB(255, 220, 60)
+	elseif risk < 75 then
+		riskMeter.TextColor3 = Color3.fromRGB(255, 150, 50)
+		riskStroke.Color = Color3.fromRGB(255, 150, 50)
+	else
+		riskMeter.TextColor3 = Color3.fromRGB(255, 60, 60)
+		riskStroke.Color = Color3.fromRGB(255, 60, 60)
+	end
+end)
 
 local pages, tabButtons, orders = {}, {}, {}
 local subPages = {}
@@ -700,6 +812,9 @@ local spinSettings = createSettingsContainer()
 toggle(playerPage, "Spin", "SpinOn", nil, spinSettings, "Spin Ayarları")
 slider(spinSettings, "Dönüş Hızı", "SpinSpeed", 90, 3600, 90, "%d")
 
+section(playerPage, "Koruma")
+toggle(playerPage, "Anti Fling (Uçurma Engeli)", "AntiFlingOn")
+toggle(playerPage, "Anti Push (İttirme Engeli)", "AntiPushOn")
 toggle(playerPage, "Noclip", "NoclipOn")
 
 -- COMBAT
@@ -877,6 +992,8 @@ local QUICK_BTNS = {
 	{ key = "SilentAutoFire", emoji = "🚀", label = "Silent AutoFire" },
 	{ key = "SilentTrigger", emoji = "🎯", label = "Silent Trigger" },
 	{ key = "AutoClickOn", emoji = "🖱️", label = "Oto Tıklama" },
+	{ key = "AntiFlingOn", emoji = "🛡", label = "Anti Fling" },
+	{ key = "AntiPushOn", emoji = "🛑", label = "Anti Push" },
 }
 
 local function positionQuickButtons()
@@ -1013,7 +1130,7 @@ section(settingsPage, "Görünüm")
 colorPick(settingsPage, "Tema Rengi", "ThemeColor", THEME_PALETTE, function() applyTheme() end)
 
 section(settingsPage, "Buton")
-textInput(settingsPage, "Buton Emojisi", "ButtonEmoji", function(v)
+textInput(settingsPage, "Buton Yazısı", "ButtonEmoji", function(v)
 	if toggleBtn and S.ButtonImage == "" then toggleBtn.Text = v end
 end)
 
@@ -1021,13 +1138,142 @@ textInput(settingsPage, "Görsel ID (Decal)", "ButtonImage", function(v)
 	if toggleBtn then
 		if v ~= "" then
 			toggleBtn.Text = ""
-			toggleBtn.Image = "rbxassetid://" .. v
+			toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
 		else
 			toggleBtn.Text = S.ButtonEmoji
 			toggleBtn.Image = ""
 		end
 	end
 end)
+
+-- ============================================================
+-- SAFE MODE
+-- ============================================================
+section(settingsPage, "🛡 Güvenli Mod")
+local safeModeSettings = createSettingsContainer()
+toggle(settingsPage, "🛡 Safe Mode (Görünmez Mod)", "SafeMode", function(v)
+	if v then
+		if syn and syn.protect_gui then
+			pcall(function() syn.protect_gui(gui) end)
+			pcall(function() syn.protect_gui(espGui) end)
+			print("[Ogde] Safe Mode: syn.protect_gui aktif")
+		elseif protect_gui then
+			pcall(function() protect_gui(gui) end)
+			pcall(function() protect_gui(espGui) end)
+			print("[Ogde] Safe Mode: protect_gui aktif")
+		elseif gethui then
+			pcall(function()
+				gui.Parent = gethui()
+				espGui.Parent = gethui()
+			end)
+			print("[Ogde] Safe Mode: gethui() aktif")
+		else
+			print("[Ogde] Safe Mode: executor desteklemiyor (davranış modu)")
+		end
+	end
+end, safeModeSettings, "Safe Mode Ayarları")
+
+do
+	local info = Instance.new("TextLabel")
+	info.LayoutOrder = nextOrder(safeModeSettings)
+	info.Size = UDim2.new(1, 0, 0, 60)
+	info.BackgroundColor3 = OFF
+	info.BorderSizePixel = 0
+	info.Font = Enum.Font.GothamMedium
+	info.TextSize = 11
+	info.TextColor3 = MUTED
+	info.TextWrapped = true
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	info.TextYAlignment = Enum.TextYAlignment.Top
+	info.Text = "  ⚠ Safe Mode açıkken:\n  • Aimbot yavaşlar (insansı)\n  • ESP gizlenir\n  • GUI korunur (screenshot engeli)\n  • Risk puanı %60 düşer"
+	info.Parent = safeModeSettings
+	Instance.new("UICorner", info).CornerRadius = UDim.new(0, 9)
+	local p = Instance.new("UIPadding", info)
+	p.PaddingTop = UDim.new(0, 6)
+	p.PaddingLeft = UDim.new(0, 4)
+	p.Parent = info
+end
+
+toggle(safeModeSettings, "Risk Göstergesi", "RiskMeterOn")
+
+-- ============================================================
+-- RİSK KONUM
+-- ============================================================
+section(settingsPage, "📊 Risk Göstergesi Konumu")
+do
+	local row = baseRow(settingsPage, 90)
+	local l1 = Instance.new("TextLabel")
+	l1.Position = UDim2.fromOffset(12, 4)
+	l1.Size = UDim2.new(1, -24, 0, 16)
+	l1.BackgroundTransparency = 1
+	l1.Text = "Yatay (X) — 0 = sol, 1 = sağ"
+	l1.Font = Enum.Font.GothamMedium
+	l1.TextSize = 11
+	l1.TextColor3 = MUTED
+	l1.TextXAlignment = Enum.TextXAlignment.Left
+	l1.Parent = row
+
+	local barX = Instance.new("Frame")
+	barX.Position = UDim2.new(0, 12, 0, 24)
+	barX.Size = UDim2.new(1, -24, 0, 6)
+	barX.BackgroundColor3 = OFF
+	barX.Parent = row
+	Instance.new("UICorner", barX).CornerRadius = UDim.new(1, 0)
+	local fillX = Instance.new("Frame")
+	fillX.BackgroundColor3 = S.ThemeColor
+	fillX.Size = UDim2.fromScale(S.RiskMeterX, 1)
+	fillX.Parent = barX
+	Instance.new("UICorner", fillX).CornerRadius = UDim.new(1, 0)
+
+	local hitX = Instance.new("TextButton")
+	hitX.Position = UDim2.new(0, 6, 0, 14)
+	hitX.Size = UDim2.new(1, -12, 0, 24)
+	hitX.BackgroundTransparency = 1
+	hitX.Text = ""
+	hitX.Parent = row
+	hitX.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			S.RiskMeterX = math.clamp((i.Position.X - barX.AbsolutePosition.X) / math.max(barX.AbsoluteSize.X, 1), 0, 1)
+			fillX.Size = UDim2.fromScale(S.RiskMeterX, 1)
+		end
+	end)
+
+	local l2 = Instance.new("TextLabel")
+	l2.Position = UDim2.fromOffset(12, 46)
+	l2.Size = UDim2.new(1, -24, 0, 16)
+	l2.BackgroundTransparency = 1
+	l2.Text = "Dikey (Y) — 0 = üst, 1 = alt"
+	l2.Font = Enum.Font.GothamMedium
+	l2.TextSize = 11
+	l2.TextColor3 = MUTED
+	l2.TextXAlignment = Enum.TextXAlignment.Left
+	l2.Parent = row
+
+	local barY = Instance.new("Frame")
+	barY.Position = UDim2.new(0, 12, 0, 66)
+	barY.Size = UDim2.new(1, -24, 0, 6)
+	barY.BackgroundColor3 = OFF
+	barY.Parent = row
+	Instance.new("UICorner", barY).CornerRadius = UDim.new(1, 0)
+	local fillY = Instance.new("Frame")
+	fillY.BackgroundColor3 = S.ThemeColor
+	fillY.Size = UDim2.fromScale(S.RiskMeterY, 1)
+	fillY.Parent = barY
+	Instance.new("UICorner", fillY).CornerRadius = UDim.new(1, 0)
+
+	local hitY = Instance.new("TextButton")
+	hitY.Position = UDim2.new(0, 6, 0, 56)
+	hitY.Size = UDim2.new(1, -12, 0, 24)
+	hitY.BackgroundTransparency = 1
+	hitY.Text = ""
+	hitY.Parent = row
+	hitY.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			S.RiskMeterY = math.clamp((i.Position.X - barY.AbsolutePosition.X) / math.max(barY.AbsoluteSize.X, 1), 0, 1)
+			fillY.Size = UDim2.fromScale(S.RiskMeterY, 1)
+		end
+	end)
+end
 
 -- ============================================================
 -- ADMIN PANEL
@@ -1175,6 +1421,26 @@ if isAdmin then
 	end)
 end
 
+if not isAdmin then
+	section(settingsPage, "Oturum")
+	button(settingsPage, "🚪 Oturumu Kapat (anahtarı sil)", function()
+		clearSession()
+		isAuthed = false
+		currentKey = nil
+		keyExp = 0
+		menu.Visible = false
+		isOpen = false
+		toggleBtn.Visible = false
+		for _, b in pairs(quickButtons) do
+			if b then b:Destroy() end
+		end
+		table.clear(quickButtons)
+		showAuthUI(function()
+			toggleBtn.Visible = true
+		end)
+	end)
+end
+
 selectTab("Player")
 
 ----------------------------------------------------------------
@@ -1283,6 +1549,7 @@ RunService:BindToRenderStep("OgdeAimbot", Enum.RenderPriority.Camera.Value + 1, 
 	if aimTarget then
 		local camera = workspace.CurrentCamera
 		local alpha = math.clamp(S.Speed / 10, 0.05, 1)
+		if S.SafeMode then alpha = alpha * 0.35 end
 		local goal = CFrame.new(camera.CFrame.Position, predictedPos(aimTarget, S.Predict))
 		camera.CFrame = camera.CFrame:Lerp(goal, alpha)
 	end
@@ -1572,7 +1839,7 @@ RunService.RenderStepped:Connect(function()
 			local show = not (S.EspTeam and isTeammate(plr))
 			local dist = hrp and (hrp.Position - camPos).Magnitude or math.huge
 			local inRange = dist <= S.EspDistance
-			if S.EspOn and hum and head and hrp and hum.Health > 0 and show and inRange then
+			if S.EspOn and not S.SafeMode and hum and head and hrp and hum.Health > 0 and show and inRange then
 				local o = espObjects[plr] or createEsp(plr)
 				local headPos, s1 = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
 				local hrpPos, s2 = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.5, 0))
@@ -1617,12 +1884,14 @@ end)
 Players.PlayerRemoving:Connect(removeEsp)
 
 ----------------------------------------------------------------
--- HAREKET + ARAÇ
+-- HAREKET + ARAÇ + ANTIFLING/ANTIPUSH
 ----------------------------------------------------------------
 local savedSpeed = nil
 local savedBhopSpeed = nil
 local spinning = false
 local flyBV, flyBG = nil, nil
+local lastGoodPos = nil
+local lastGoodVel = nil
 
 local function stopFly(hum)
 	if flyBV then flyBV:Destroy() flyBV = nil end
@@ -1673,7 +1942,27 @@ RunService.Heartbeat:Connect(function(dt)
 		stopCarFly() stopCarSpeed()
 		savedSpeed = nil
 		savedBhopSpeed = nil
+		lastGoodPos = nil
+		lastGoodVel = nil
 		return
+	end
+
+	-- Anti Fling / Anti Push
+	local vel = root.AssemblyLinearVelocity
+	local spd = vel.Magnitude
+	if S.AntiFlingOn and spd > 500 then
+		if lastGoodPos then
+			root.CFrame = CFrame.new(lastGoodPos)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	if S.AntiPushOn and lastGoodVel and spd > lastGoodVel.Magnitude + 100 and spd < 500 then
+		root.AssemblyLinearVelocity = lastGoodVel
+	end
+	if spd < 500 then
+		lastGoodPos = root.Position
+		lastGoodVel = vel
 	end
 
 	if S.NoclipOn then
@@ -1785,8 +2074,8 @@ RunService.Heartbeat:Connect(function(dt)
 	elseif carFlyBV then stopCarFly() end
 
 	if S.CarSpeedOn and vPart and not S.CarFlyOn then
-		local vel = vPart.AssemblyLinearVelocity
-		local horizontal = Vector3.new(vel.X, 0, vel.Z)
+		local vel2 = vPart.AssemblyLinearVelocity
+		local horizontal = Vector3.new(vel2.X, 0, vel2.Z)
 		if horizontal.Magnitude > 2 then
 			if not carSpeedBV or carSpeedBV.Parent ~= vPart then
 				stopCarSpeed()
@@ -1801,7 +2090,7 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 ----------------------------------------------------------------
--- YANDAKİ BUTON
+-- YANDAKİ BUTON (OG + MAVİ)
 ----------------------------------------------------------------
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "OgdeToggle"
@@ -1809,18 +2098,17 @@ toggleBtn.AnchorPoint = Vector2.new(0, 0.5)
 toggleBtn.Position = UDim2.new(0, 10, 0.5, 0)
 toggleBtn.Size = UDim2.fromOffset(60, 60)
 toggleBtn.BackgroundColor3 = BG
-toggleBtn.TextSize = 32
-toggleBtn.TextColor3 = TEXT
+toggleBtn.TextSize = 24
+toggleBtn.TextColor3 = BLUE  -- MAVİ YAZI
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.ZIndex = 10
 toggleBtn.Parent = gui
 toggleBtn.Visible = false
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
 local tStroke = Instance.new("UIStroke")
-tStroke.Color = S.ThemeColor
+tStroke.Color = BLUE  -- MAVİ KENAR
 tStroke.Thickness = 2
 tStroke.Parent = toggleBtn
-regTheme(tStroke, "Color")
 
 if S.ButtonImage ~= "" then
 	toggleBtn.Text = ""
@@ -1883,7 +2171,7 @@ end)
 ----------------------------------------------------------------
 -- AUTH UI
 ----------------------------------------------------------------
-local function showAuthUI(onSuccess)
+function showAuthUI(onSuccess)
 	local g = Instance.new("ScreenGui")
 	g.Name = "OgdeAuth"
 	g.ResetOnSpawn = false
@@ -1906,7 +2194,7 @@ local function showAuthUI(onSuccess)
 	p.Parent = g
 	Instance.new("UICorner", p).CornerRadius = UDim.new(0, 14)
 	local st = Instance.new("UIStroke", p)
-	st.Color = S.ThemeColor
+	st.Color = BLUE
 	st.Thickness = 1.5
 
 	local t = Instance.new("TextLabel")
@@ -1915,7 +2203,7 @@ local function showAuthUI(onSuccess)
 	t.Text = "OGDE"
 	t.Font = Enum.Font.GothamBold
 	t.TextSize = 36
-	t.TextColor3 = S.ThemeColor
+	t.TextColor3 = BLUE
 	t.Parent = p
 
 	local sub = Instance.new("TextLabel")
@@ -1955,7 +2243,7 @@ local function showAuthUI(onSuccess)
 	local btn = Instance.new("TextButton")
 	btn.Position = UDim2.new(0, 30, 0, 190)
 	btn.Size = UDim2.new(1, -60, 0, 46)
-	btn.BackgroundColor3 = S.ThemeColor
+	btn.BackgroundColor3 = BLUE
 	btn.Text = "GİRİŞ"
 	btn.Font = Enum.Font.GothamBold
 	btn.TextSize = 15
@@ -1981,6 +2269,7 @@ local function showAuthUI(onSuccess)
 		isAuthed = true
 		currentKey = key
 		keyExp = VALID_KEYS[key].exp or 0
+		saveSession(key, keyExp)
 		g:Destroy()
 		onSuccess()
 	end)
@@ -1988,7 +2277,10 @@ end
 
 if isAdmin then
 	toggleBtn.Visible = true
-	print("[Ogde] Yönetici hesabı: " .. player.Name .. " — anahtar gerekmez")
+	print("[Ogde] Yönetici hesabı: " .. player.Name)
+elseif isAuthed then
+	toggleBtn.Visible = true
+	print("[Ogde] Kayıtlı anahtar bulundu: " .. formatTime(keyExp - os.time()))
 else
 	showAuthUI(function()
 		toggleBtn.Visible = true
@@ -2350,18 +2642,18 @@ do
 	end
 
 	creditLine(1, "— Ogde —", MUTED, 11)
-	creditLine(2, "Yapımcı: Muhammet", S.ThemeColor, 13)
+	creditLine(2, "Yapımcı: Muhammet", BLUE, 13)
 	creditLine(3, "Yardım: Erdem", TEXT, 12)
 	creditLine(4, "Yardım: Yusuf", TEXT, 12)
 end
 
 ----------------------------------------------------------------
--- CANLI SÜRE SAYACI
+-- CANLI SÜRE
 ----------------------------------------------------------------
 RunService.RenderStepped:Connect(function()
 	if isAdmin then
 		keyTimer.Text = "👑 Yönetici"
-		keyTimer.TextColor3 = S.ThemeColor
+		keyTimer.TextColor3 = BLUE
 	elseif currentKey and keyExp > 0 then
 		local rem = keyExp - os.time()
 		if rem > 0 then
@@ -2377,7 +2669,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 ----------------------------------------------------------------
--- SÜRE DENETLEYİCİ (anında kapatır)
+-- SÜRE DENETLEYİCİ
 ----------------------------------------------------------------
 task.spawn(function()
 	while true do
@@ -2385,6 +2677,7 @@ task.spawn(function()
 		if isAuthed and not isAdmin and keyExp > 0 and os.time() >= keyExp then
 			isAuthed = false
 			currentKey = nil
+			clearSession()
 
 			for k, v in pairs(S) do
 				if type(v) == "boolean" then S[k] = false end
