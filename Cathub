@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Ahmetmuhammedpromax9 admin bypass + anahtar sistemi
+-- OGDE — Admin bypass + süreli anahtar + canlı sayaç
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -15,10 +15,12 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- OGDE AUTH
 -- ============================================================
 local ADMIN_NAME = "Ahmetmuhammedpromax9"
-local KEY_LIST_URL = ""  -- pastebin raw URL koy (opsiyonel, global sync için)
+local KEY_LIST_URL = ""  -- pastebin raw URL (opsiyonel, global sync)
 local KEY_FILE = "OgdeKeys.json"
 local isAdmin = (player.Name == ADMIN_NAME)
 local isAuthed = isAdmin
+local currentKey = nil
+local keyExp = 0
 local VALID_KEYS = {}
 
 local function loadLocalKeys()
@@ -56,11 +58,23 @@ local function validateKey(key)
 	return true
 end
 
-local function generateKey(durationSec, password)
+local function formatTime(sec)
+	sec = math.floor(sec)
+	if sec <= 0 then return "0s" end
+	local d = math.floor(sec / 86400)
+	local h = math.floor((sec % 86400) / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	local s = sec % 60
+	if d > 0 then return string.format("%dg %02ds", d, h) end
+	if h > 0 then return string.format("%ds %02dd", h, m) end
+	if m > 0 then return string.format("%dd %02ds", m, s) end
+	return string.format("%ds", s)
+end
+
+local function generateKey(durationSec)
 	local key = "OGDE-" .. HttpService:GenerateGUID(false):sub(1,8):upper()
 	VALID_KEYS[key] = {
 		exp = os.time() + durationSec,
-		pw = password or "",
 		dur = durationSec,
 		created = os.time(),
 	}
@@ -226,6 +240,18 @@ header.TextSize = 20
 header.TextColor3 = TEXT
 header.TextXAlignment = Enum.TextXAlignment.Left
 header.Parent = body
+
+local keyTimer = Instance.new("TextLabel")
+keyTimer.AnchorPoint = Vector2.new(1, 0)
+keyTimer.Position = UDim2.new(1, -6, 0, 6)
+keyTimer.Size = UDim2.fromOffset(220, 34)
+keyTimer.BackgroundTransparency = 1
+keyTimer.Text = ""
+keyTimer.Font = Enum.Font.GothamMedium
+keyTimer.TextSize = 12
+keyTimer.TextColor3 = MUTED
+keyTimer.TextXAlignment = Enum.TextXAlignment.Right
+keyTimer.Parent = body
 
 local pages, tabButtons, orders = {}, {}, {}
 local subPages = {}
@@ -1004,14 +1030,14 @@ textInput(settingsPage, "Görsel ID (Decal)", "ButtonImage", function(v)
 end)
 
 -- ============================================================
--- ADMIN PANEL (Settings içine)
+-- ADMIN PANEL
 -- ============================================================
 if isAdmin then
 	section(settingsPage, "🔑 Anahtar Yönetimi (Admin)")
 
 	local adminFrame = Instance.new("Frame")
 	adminFrame.LayoutOrder = nextOrder(settingsPage)
-	adminFrame.Size = UDim2.new(1, 0, 0, 300)
+	adminFrame.Size = UDim2.new(1, 0, 0, 250)
 	adminFrame.BackgroundColor3 = PANEL
 	adminFrame.BorderSizePixel = 0
 	adminFrame.Parent = settingsPage
@@ -1052,7 +1078,7 @@ if isAdmin then
 	unitBtn.TextColor3 = TEXT
 	unitBtn.Parent = adminFrame
 	Instance.new("UICorner", unitBtn).CornerRadius = UDim.new(0, 6)
-	local unitCycle = { {1, "Saniye"}, {60, "Dakika"}, {86400, "Gün"}, {604800, "Hafta"}, {2592000, "Ay"}, {31536000, "Yıl"} }
+	local unitCycle = { {1, "Saniye"}, {60, "Dakika"}, {3600, "Saat"}, {86400, "Gün"}, {604800, "Hafta"}, {2592000, "Ay"}, {31536000, "Yıl"} }
 	local unitIdx = 4
 	unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
 	unitBtn.Activated:Connect(function()
@@ -1060,22 +1086,8 @@ if isAdmin then
 		unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
 	end)
 
-	lbl("Şifre (boş = şifresiz)", 60)
-	local pwBox = Instance.new("TextBox")
-	pwBox.Position = UDim2.fromOffset(10, 80)
-	pwBox.Size = UDim2.new(1, -20, 0, 28)
-	pwBox.BackgroundColor3 = OFF
-	pwBox.Font = Enum.Font.GothamMedium
-	pwBox.TextSize = 13
-	pwBox.TextColor3 = TEXT
-	pwBox.PlaceholderText = "ör: whatsapp123"
-	pwBox.Text = ""
-	pwBox.ClearTextOnFocus = false
-	pwBox.Parent = adminFrame
-	Instance.new("UICorner", pwBox).CornerRadius = UDim.new(0, 6)
-
 	local genBtn = Instance.new("TextButton")
-	genBtn.Position = UDim2.fromOffset(10, 118)
+	genBtn.Position = UDim2.fromOffset(10, 66)
 	genBtn.Size = UDim2.new(1, -20, 0, 34)
 	genBtn.BackgroundColor3 = S.ThemeColor
 	genBtn.Text = "➕ Anahtar Üret"
@@ -1086,8 +1098,8 @@ if isAdmin then
 	Instance.new("UICorner", genBtn).CornerRadius = UDim.new(0, 7)
 
 	local outBox = Instance.new("TextBox")
-	outBox.Position = UDim2.fromOffset(10, 158)
-	outBox.Size = UDim2.new(1, -20, 0, 50)
+	outBox.Position = UDim2.fromOffset(10, 106)
+	outBox.Size = UDim2.new(1, -20, 0, 70)
 	outBox.BackgroundColor3 = OFF
 	outBox.Font = Enum.Font.Code
 	outBox.TextSize = 11
@@ -1101,7 +1113,7 @@ if isAdmin then
 	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
 
 	local copyKeyBtn = Instance.new("TextButton")
-	copyKeyBtn.Position = UDim2.fromOffset(10, 214)
+	copyKeyBtn.Position = UDim2.fromOffset(10, 182)
 	copyKeyBtn.Size = UDim2.new(0.49, -15, 0, 26)
 	copyKeyBtn.BackgroundColor3 = OFF
 	copyKeyBtn.Text = "📋 Anahtarı Kopyala"
@@ -1112,7 +1124,7 @@ if isAdmin then
 	Instance.new("UICorner", copyKeyBtn).CornerRadius = UDim.new(0, 6)
 
 	local exportBtn = Instance.new("TextButton")
-	exportBtn.Position = UDim2.new(0.51, 5, 0, 214)
+	exportBtn.Position = UDim2.new(0.51, 5, 0, 182)
 	exportBtn.Size = UDim2.new(0.49, -15, 0, 26)
 	exportBtn.BackgroundColor3 = OFF
 	exportBtn.Text = "📤 Tümünü JSON Kopyala"
@@ -1123,10 +1135,10 @@ if isAdmin then
 	Instance.new("UICorner", exportBtn).CornerRadius = UDim.new(0, 6)
 
 	local infoLbl = Instance.new("TextLabel")
-	infoLbl.Position = UDim2.fromOffset(10, 244)
-	infoLbl.Size = UDim2.new(1, -20, 0, 50)
+	infoLbl.Position = UDim2.fromOffset(10, 214)
+	infoLbl.Size = UDim2.new(1, -20, 0, 32)
 	infoLbl.BackgroundTransparency = 1
-	infoLbl.Text = "ℹ️ Pastebin'e 'Tümünü JSON Kopyala' çıktısını yapıştır → raw linkini kodun üstündeki KEY_LIST_URL'e yaz → herkeste çalışır."
+	infoLbl.Text = "ℹ️ JSON'u pastebin'e yapıştır → raw linki KEY_LIST_URL'e yaz → herkeste çalışır."
 	infoLbl.Font = Enum.Font.GothamMedium
 	infoLbl.TextSize = 10
 	infoLbl.TextColor3 = MUTED
@@ -1138,7 +1150,7 @@ if isAdmin then
 	genBtn.Activated:Connect(function()
 		local n = tonumber(durBox.Text) or 1
 		local sec = n * unitCycle[unitIdx][1]
-		local key = generateKey(sec, pwBox.Text)
+		local key = generateKey(sec)
 		outBox.Text = key
 		pcall(function() if setclipboard then setclipboard(key) end end)
 	end)
@@ -1150,9 +1162,16 @@ if isAdmin then
 	end)
 
 	exportBtn.Activated:Connect(function()
+		local lines = {}
+		for k, v in pairs(VALID_KEYS) do
+			local rem = (v.exp or 0) - os.time()
+			local durStr = rem > 0 and formatTime(rem) or "DOLDU"
+			table.insert(lines, k .. "  ⏱ " .. durStr)
+		end
+		table.sort(lines)
+		outBox.Text = #lines > 0 and table.concat(lines, "\n") or "Anahtar yok"
 		local json = HttpService:JSONEncode(VALID_KEYS)
 		pcall(function() if setclipboard then setclipboard(json) end end)
-		outBox.Text = "JSON kopyalandı! Pastebin'e yapıştır."
 	end)
 end
 
@@ -1795,7 +1814,7 @@ toggleBtn.TextColor3 = TEXT
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.ZIndex = 10
 toggleBtn.Parent = gui
-toggleBtn.Visible = false -- auth geçene kadar gizli
+toggleBtn.Visible = false
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
 local tStroke = Instance.new("UIStroke")
 tStroke.Color = S.ThemeColor
@@ -1862,7 +1881,7 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 ----------------------------------------------------------------
--- AUTH UI (Admin değilse göster)
+-- AUTH UI
 ----------------------------------------------------------------
 local function showAuthUI(onSuccess)
 	local g = Instance.new("ScreenGui")
@@ -1881,7 +1900,7 @@ local function showAuthUI(onSuccess)
 	local p = Instance.new("Frame")
 	p.AnchorPoint = Vector2.new(0.5, 0.5)
 	p.Position = UDim2.fromScale(0.5, 0.5)
-	p.Size = UDim2.fromOffset(380, 340)
+	p.Size = UDim2.fromOffset(380, 300)
 	p.BackgroundColor3 = PANEL
 	p.BorderSizePixel = 0
 	p.Parent = g
@@ -1923,22 +1942,8 @@ local function showAuthUI(onSuccess)
 	box.Parent = p
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
 
-	local pwBox = Instance.new("TextBox")
-	pwBox.Position = UDim2.fromOffset(30, 160)
-	pwBox.Size = UDim2.new(1, -60, 0, 42)
-	pwBox.BackgroundColor3 = OFF
-	pwBox.BorderSizePixel = 0
-	pwBox.Font = Enum.Font.GothamMedium
-	pwBox.TextSize = 14
-	pwBox.TextColor3 = TEXT
-	pwBox.PlaceholderText = "Şifre (varsa)"
-	pwBox.Text = ""
-	pwBox.ClearTextOnFocus = false
-	pwBox.Parent = p
-	Instance.new("UICorner", pwBox).CornerRadius = UDim.new(0, 8)
-
 	local err = Instance.new("TextLabel")
-	err.Position = UDim2.fromOffset(0, 210)
+	err.Position = UDim2.fromOffset(0, 160)
 	err.Size = UDim2.new(1, 0, 0, 20)
 	err.BackgroundTransparency = 1
 	err.Text = ""
@@ -1948,7 +1953,7 @@ local function showAuthUI(onSuccess)
 	err.Parent = p
 
 	local btn = Instance.new("TextButton")
-	btn.Position = UDim2.new(0, 30, 0, 240)
+	btn.Position = UDim2.new(0, 30, 0, 190)
 	btn.Size = UDim2.new(1, -60, 0, 46)
 	btn.BackgroundColor3 = S.ThemeColor
 	btn.Text = "GİRİŞ"
@@ -1959,7 +1964,7 @@ local function showAuthUI(onSuccess)
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
 	local disc = Instance.new("TextLabel")
-	disc.Position = UDim2.fromOffset(0, 296)
+	disc.Position = UDim2.fromOffset(0, 246)
 	disc.Size = UDim2.new(1, 0, 0, 20)
 	disc.BackgroundTransparency = 1
 	disc.Text = "Anahtar yok mu? Discord: ogde"
@@ -1970,15 +1975,12 @@ local function showAuthUI(onSuccess)
 
 	btn.Activated:Connect(function()
 		local key = (box.Text or ""):gsub("%s+", "")
-		local pw = pwBox.Text or ""
 		if key == "" then err.Text = "Anahtar boş"; return end
 		local ok, msg = validateKey(key)
 		if not ok then err.Text = msg; return end
-		local entry = VALID_KEYS[key]
-		if entry.pw and entry.pw ~= "" and entry.pw ~= pw then
-			err.Text = "Şifre yanlış"; return
-		end
 		isAuthed = true
+		currentKey = key
+		keyExp = VALID_KEYS[key].exp or 0
 		g:Destroy()
 		onSuccess()
 	end)
@@ -2352,6 +2354,59 @@ do
 	creditLine(3, "Yardım: Erdem", TEXT, 12)
 	creditLine(4, "Yardım: Yusuf", TEXT, 12)
 end
+
+----------------------------------------------------------------
+-- CANLI SÜRE SAYACI
+----------------------------------------------------------------
+RunService.RenderStepped:Connect(function()
+	if isAdmin then
+		keyTimer.Text = "👑 Yönetici"
+		keyTimer.TextColor3 = S.ThemeColor
+	elseif currentKey and keyExp > 0 then
+		local rem = keyExp - os.time()
+		if rem > 0 then
+			keyTimer.Text = "⏱ " .. formatTime(rem)
+			keyTimer.TextColor3 = MUTED
+		else
+			keyTimer.Text = "⏱ Süre doldu"
+			keyTimer.TextColor3 = RED
+		end
+	else
+		keyTimer.Text = ""
+	end
+end)
+
+----------------------------------------------------------------
+-- SÜRE DENETLEYİCİ (anında kapatır)
+----------------------------------------------------------------
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if isAuthed and not isAdmin and keyExp > 0 and os.time() >= keyExp then
+			isAuthed = false
+			currentKey = nil
+
+			for k, v in pairs(S) do
+				if type(v) == "boolean" then S[k] = false end
+			end
+
+			aimTarget = nil
+			silentTarget = nil
+			menu.Visible = false
+			isOpen = false
+			toggleBtn.Visible = false
+
+			for _, b in pairs(quickButtons) do
+				if b then b:Destroy() end
+			end
+			table.clear(quickButtons)
+
+			showAuthUI(function()
+				toggleBtn.Visible = true
+			end)
+		end
+	end
+end)
 
 ----------------------------------------------------------------
 -- TEMİZLİK
