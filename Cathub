@@ -2441,4 +2441,112 @@ do
 end
 
 button(settingsPage, "⬇️ Koddan Yükle", function()
-	local data
+	local data = decodeConfig(codeInputBox.Text)
+	if not data then return end
+	deserializeS(data)
+	refreshAllVisuals()
+	refreshQuickBtns()
+end)
+
+-- KREDİLER
+do
+	local creditFrame = Instance.new("Frame")
+	creditFrame.LayoutOrder = nextOrder(settingsPage)
+	creditFrame.Size = UDim2.new(1, 0, 0, 88)
+	creditFrame.BackgroundColor3 = PANEL
+	creditFrame.BorderSizePixel = 0
+	creditFrame.Parent = settingsPage
+	Instance.new("UICorner", creditFrame).CornerRadius = UDim.new(0, 9)
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 3)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = creditFrame
+	local function creditLine(order, text, color, size)
+		local lbl = Instance.new("TextLabel")
+		lbl.LayoutOrder = order
+		lbl.Size = UDim2.new(1, -12, 0, 18)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = text
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = size or 12
+		lbl.TextColor3 = color or MUTED
+		lbl.TextXAlignment = Enum.TextXAlignment.Center
+		lbl.Parent = creditFrame
+	end
+	creditLine(1, "— Ogde —", MUTED, 11)
+	creditLine(2, "Yapımcı: Muhammet", BLUE, 13)
+	creditLine(3, "Yardım: Erdem", TEXT, 12)
+	creditLine(4, "Yardım: Yusuf", TEXT, 12)
+end
+
+-- CANLI SÜRE
+RunService.RenderStepped:Connect(function()
+	if isAdmin then
+		keyTimer.Text = "👑 Yönetici"
+		keyTimer.TextColor3 = BLUE
+	elseif currentKey and keyExp > 0 then
+		local rem = keyExp - os.time()
+		if rem > 0 then
+			keyTimer.Text = "⏱ " .. formatTime(rem)
+			keyTimer.TextColor3 = MUTED
+		else
+			keyTimer.Text = "⏱ Süre doldu"
+			keyTimer.TextColor3 = RED
+		end
+	else
+		keyTimer.Text = ""
+	end
+end)
+
+-- SÜRE DENETLEYİCİ
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if isAuthed and not isAdmin and keyExp > 0 and os.time() >= keyExp then
+			isAuthed = false
+			currentKey = nil
+			clearSession()
+			for k, v in pairs(S) do
+				if type(v) == "boolean" then S[k] = false end
+			end
+			aimTarget = nil
+			silentTarget = nil
+			menu.Visible = false
+			isOpen = false
+			toggleBtn.Visible = false
+			for _, b in pairs(quickButtons) do if b then b:Destroy() end end
+			table.clear(quickButtons)
+			showAuthUI(function() toggleBtn.Visible = true end)
+		end
+	end
+end)
+
+-- TEMİZLİK
+_G.OgdeCleanup = function()
+	pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
+	pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
+	pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		if savedSpeed then hum.WalkSpeed = savedSpeed end
+		if savedBhopSpeed then hum.WalkSpeed = savedBhopSpeed end
+	end
+	if hum then hum.AutoRotate = true end
+	stopFly(hum) stopCarFly() stopCarSpeed()
+	if char then
+		for _, v in pairs(char:GetDescendants()) do
+			if v:IsA("BasePart") then v.CanCollide = true end
+		end
+	end
+	for _, b in pairs(quickButtons) do if b then b:Destroy() end end
+	gui:Destroy()
+	espGui:Destroy()
+	_G.OgdeAimbot = nil
+	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true) end)
+	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
+end
+
+print("[Ogde] Script yüklendi!")
