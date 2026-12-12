@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Key Sistemi Kaldırıldı + 120Hz Optimized
+-- OGDE — Global Key System (Firebase Sync) + 120Hz Optimized
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,6 +11,73 @@ local StarterGui = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+-- ⚠️ FIREBASE VERİTABANI LİNKİ (Senin linkin entegre edildi)
+local FIREBASE_URL = "https://ogde-keys-default-rtdb.europe-west1.firebasedatabase.app"
+
+local ADMIN_NAME = "Ahmetmuhammedpromax9"
+local isAdmin = (player.Name == ADMIN_NAME)
+local isAuthed = isAdmin
+local currentKey = nil
+local keyExp = 0
+local VALID_KEYS = {}
+
+-- FIREBASE FONKSİYONLARI
+local function dbSaveKey(key, exp)
+	if FIREBASE_URL == "" then return end
+	local url = FIREBASE_URL .. "/keys/" .. key .. ".json"
+	pcall(function()
+		HttpService:RequestAsync({
+			Url = url,
+			Method = "PUT",
+			Body = HttpService:JSONEncode({ exp = exp })
+		})
+	end)
+end
+
+local function dbLoadKeys()
+	if FIREBASE_URL == "" then return end
+	local url = FIREBASE_URL .. "/keys.json"
+	local success, response = pcall(function()
+		return HttpService:RequestAsync({ Url = url, Method = "GET" })
+	end)
+	if success and response.Success and response.Body then
+		local ok, data = pcall(function() return HttpService:JSONDecode(response.Body) end)
+		if ok and data then
+			for k, v in pairs(data) do
+				if v.exp then VALID_KEYS[k] = { exp = v.exp } end
+			end
+		end
+	end
+end
+
+local function dbValidateKey(key)
+	local e = VALID_KEYS[key]
+	if not e then return false, "Gecersiz anahtar" end
+	if e.exp and e.exp > 0 and os.time() > e.exp then return false, "Anahtarin suresi dolmus" end
+	return true
+end
+
+local function formatTime(sec)
+	sec = math.floor(sec)
+	if sec <= 0 then return "0s" end
+	local d = math.floor(sec / 86400)
+	local h = math.floor((sec % 86400) / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	local s = sec % 60
+	if d > 0 then return string.format("%dg %02ds", d, h) end
+	if h > 0 then return string.format("%ds %02dd", h, m) end
+	if m > 0 then return string.format("%dd %02ds", m, s) end
+	return string.format("%ds", s)
+end
+
+local function dbGenerateKey(durationSec)
+	local key = "OGDE-" .. HttpService:GenerateGUID(false):sub(1,8):upper()
+	local exp = os.time() + durationSec
+	VALID_KEYS[key] = { exp = exp }
+	dbSaveKey(key, exp)
+	return key
+end
 
 if _G.OgdeCleanup then pcall(_G.OgdeCleanup) end
 for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth" }) do
@@ -79,7 +146,6 @@ local function refreshAllVisuals()
 end
 
 local roleCache = {}
-
 local function getMM2Role(plr)
 	if not plr then return "Innocent" end
 	local char = plr.Character
@@ -109,13 +175,6 @@ local function getMM2Role(plr)
 		if cname:find("red") or cname:find("kirmizi") then return "Murderer" end
 		if cname:find("blue") or cname:find("mavi") then return "Sheriff" end
 		if cname:find("green") or cname:find("yesil") then return "Innocent" end
-	end
-	local roleAttr = plr:GetAttribute("Role") or plr:GetAttribute("role") or plr:GetAttribute("Team")
-	if roleAttr then
-		local r = tostring(roleAttr):lower()
-		if r:find("murder") or r:find("katil") then return "Murderer" end
-		if r:find("sheriff") or r:find("serif") then return "Sheriff" end
-		if r:find("innocent") or r:find("masum") then return "Innocent" end
 	end
 	return "Innocent"
 end
@@ -225,6 +284,18 @@ header.TextSize = 20
 header.TextColor3 = TEXT
 header.TextXAlignment = Enum.TextXAlignment.Left
 header.Parent = body
+
+local keyTimer = Instance.new("TextLabel")
+keyTimer.AnchorPoint = Vector2.new(1, 0)
+keyTimer.Position = UDim2.new(1, -6, 0, 6)
+keyTimer.Size = UDim2.fromOffset(220, 34)
+keyTimer.BackgroundTransparency = 1
+keyTimer.Text = ""
+keyTimer.Font = Enum.Font.GothamMedium
+keyTimer.TextSize = 12
+keyTimer.TextColor3 = MUTED
+keyTimer.TextXAlignment = Enum.TextXAlignment.Right
+keyTimer.Parent = body
 
 local riskMeter = Instance.new("TextLabel")
 riskMeter.AnchorPoint = Vector2.new(1, 0)
@@ -1089,6 +1160,71 @@ do
 	end)
 end
 
+-- ADMIN PANEL
+if isAdmin then
+	section(settingsPage, "🔑 Anahtar Yönetimi (Admin)")
+	local adminFrame = Instance.new("Frame")
+	adminFrame.LayoutOrder = nextOrder(settingsPage)
+	adminFrame.Size = UDim2.new(1, 0, 0, 250)
+	adminFrame.BackgroundColor3 = PANEL; adminFrame.BorderSizePixel = 0
+	adminFrame.Parent = settingsPage
+	Instance.new("UICorner", adminFrame).CornerRadius = UDim.new(0, 9)
+	local function lbl(txt, y)
+		local l = Instance.new("TextLabel")
+		l.Position = UDim2.fromOffset(10, y); l.Size = UDim2.new(1, -20, 0, 18)
+		l.BackgroundTransparency = 1; l.Text = txt
+		l.Font = Enum.Font.GothamMedium; l.TextSize = 12; l.TextColor3 = MUTED
+		l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = adminFrame
+	end
+	lbl("Süre", 6)
+	local durBox = Instance.new("TextBox")
+	durBox.Position = UDim2.fromOffset(10, 26); durBox.Size = UDim2.new(0.3, -15, 0, 28)
+	durBox.BackgroundColor3 = OFF; durBox.Font = Enum.Font.GothamBold; durBox.TextSize = 13
+	durBox.TextColor3 = TEXT; durBox.Text = "1"; durBox.Parent = adminFrame
+	Instance.new("UICorner", durBox).CornerRadius = UDim.new(0, 6)
+	local unitBtn = Instance.new("TextButton")
+	unitBtn.Position = UDim2.new(0.3, 0, 0, 26); unitBtn.Size = UDim2.new(0.4, -10, 0, 28)
+	unitBtn.BackgroundColor3 = OFF; unitBtn.Font = Enum.Font.GothamBold; unitBtn.TextSize = 12
+	unitBtn.TextColor3 = TEXT; unitBtn.Parent = adminFrame
+	Instance.new("UICorner", unitBtn).CornerRadius = UDim.new(0, 6)
+	local unitCycle = { {1, "Saniye"}, {60, "Dakika"}, {3600, "Saat"}, {86400, "Gün"}, {604800, "Hafta"}, {2592000, "Ay"}, {31536000, "Yıl"} }
+	local unitIdx = 4
+	unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
+	unitBtn.Activated:Connect(function()
+		unitIdx = unitIdx % #unitCycle + 1
+		unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
+	end)
+	local genBtn = Instance.new("TextButton")
+	genBtn.Position = UDim2.fromOffset(10, 66); genBtn.Size = UDim2.new(1, -20, 0, 34)
+	genBtn.BackgroundColor3 = S.ThemeColor; genBtn.Text = "➕ Anahtar Üret"
+	genBtn.Font = Enum.Font.GothamBold; genBtn.TextSize = 13; genBtn.TextColor3 = TEXT
+	genBtn.Parent = adminFrame
+	Instance.new("UICorner", genBtn).CornerRadius = UDim.new(0, 7)
+	local outBox = Instance.new("TextBox")
+	outBox.Position = UDim2.fromOffset(10, 106); outBox.Size = UDim2.new(1, -20, 0, 70)
+	outBox.BackgroundColor3 = OFF; outBox.Font = Enum.Font.Code; outBox.TextSize = 11
+	outBox.TextColor3 = TEXT; outBox.Text = ""; outBox.PlaceholderText = "Anahtar"
+	outBox.TextWrapped = true; outBox.MultiLine = true; outBox.ClearTextOnFocus = false
+	outBox.Parent = adminFrame
+	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
+	local copyKeyBtn = Instance.new("TextButton")
+	copyKeyBtn.Position = UDim2.fromOffset(10, 182); copyKeyBtn.Size = UDim2.new(0.49, -15, 0, 26)
+	copyKeyBtn.BackgroundColor3 = OFF; copyKeyBtn.Text = "📋 Kopyala"
+	copyKeyBtn.Font = Enum.Font.GothamBold; copyKeyBtn.TextSize = 11; copyKeyBtn.TextColor3 = S.ThemeColor
+	copyKeyBtn.Parent = adminFrame
+	Instance.new("UICorner", copyKeyBtn).CornerRadius = UDim.new(0, 6)
+	genBtn.Activated:Connect(function()
+		local n = tonumber(durBox.Text) or 1
+		local sec = n * unitCycle[unitIdx][1]
+		local key = dbGenerateKey(sec)
+		outBox.Text = key
+		pcall(function() if setclipboard then setclipboard(key) end end)
+	end)
+	copyKeyBtn.Activated:Connect(function()
+		if outBox.Text ~= "" then pcall(function() if setclipboard then setclipboard(outBox.Text) end end) end
+	end)
+end
+
 selectTab("Player")
 
 -- ORTAK
@@ -1178,6 +1314,7 @@ fovStroke.Parent = fovCircle
 local aimTarget = nil
 pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
 RunService:BindToRenderStep("OgdeAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+	if not isAuthed then return end
 	fovCircle.Visible = S.AimOn
 	if not S.AimOn then aimTarget = nil; return end
 	fovCircle.Size = UDim2.fromOffset(S.Fov * 2, S.Fov * 2)
@@ -1215,6 +1352,7 @@ local triggerWasVisible = false
 
 pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
 RunService:BindToRenderStep("OgdeSilentAim", Enum.RenderPriority.Camera.Value + 1, function()
+	if not isAuthed then silentTarget = nil; silentFovCircle.Visible = false; return end
 	silentFovCircle.Visible = S.SilentAimOn and S.SilentFovOn
 	if S.SilentAimOn and S.SilentFovOn then
 		silentFovCircle.Size = UDim2.fromOffset(S.SilentFov * 2, S.SilentFov * 2)
@@ -1269,7 +1407,7 @@ pcall(function()
 	mt.__namecall = newcclosure(function(self, ...)
 		local method = getnamecallmethod()
 		if S.SafeMode and method == "Kick" and self == player then return nil end
-		if S.SilentAimOn and silentTarget and silentTarget.Parent then
+		if isAuthed and S.SilentAimOn and silentTarget and silentTarget.Parent then
 			if method == "Raycast" and self == workspace then
 				local origin, direction, params = ...
 				if typeof(direction) == "Vector3" then
@@ -1303,7 +1441,7 @@ pcall(function()
 	mt.__index = newcclosure(function(self, key)
 		if self == mouse then
 			if key == "Origin" then mouseOriginCache = oldIndex(self, key) end
-			if S.SilentAimOn and silentTarget and silentTarget.Parent then
+			if isAuthed and S.SilentAimOn and silentTarget and silentTarget.Parent then
 				if key == "Target" then return silentTarget
 				elseif key == "TargetSurface" then return Vector3.new(0, 1, 0)
 				elseif key == "Hit" then return CFrame.new(silentTargetPredicted)
@@ -1322,6 +1460,7 @@ end)
 local lastCamRot = nil
 pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
 RunService:BindToRenderStep("OgdeNoRecoil", Enum.RenderPriority.Camera.Value + 2, function()
+	if not isAuthed then return end
 	if S.NoRecoil then
 		local cam = workspace.CurrentCamera
 		if not lastCamRot then lastCamRot = cam.CFrame.Rotation end
@@ -1384,6 +1523,7 @@ local function createEsp(plr)
 end
 
 RunService.RenderStepped:Connect(function()
+	if not isAuthed then return end
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local camPos = cam.CFrame.Position
@@ -1483,6 +1623,7 @@ local function stopCarSpeed()
 end
 
 RunService.Heartbeat:Connect(function(dt)
+	if not isAuthed then return end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -1641,7 +1782,7 @@ toggleBtn.TextColor3 = BLUE
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.ZIndex = 10
 toggleBtn.Parent = gui
-toggleBtn.Visible = true
+toggleBtn.Visible = false
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
 local tStroke = Instance.new("UIStroke")
 tStroke.Color = BLUE
@@ -1653,6 +1794,7 @@ else toggleBtn.Text = S.ButtonEmoji end
 local openInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local isOpen = false
 local function toggleMenu()
+	if not isAuthed then return end
 	isOpen = not isOpen
 	local target = S.MenuScale / 100
 	if isOpen then
@@ -1698,210 +1840,97 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- CONFIG
-local CONFIG_FOLDER = "OgdeConfigs"
-local CONFIG_PREFIX = "OGDE1:"
-local function hasFileAPI() return writefile and readfile and isfile and delfile and listfiles and makefolder and isfolder end
-local function ensureFolder()
-	if not hasFileAPI() then return false end
-	pcall(function() if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end end)
-	return isfolder(CONFIG_FOLDER)
-end
-local function serializeS()
-	local copy = {}
-	for k, v in pairs(S) do
-		if typeof(v) == "Color3" then copy[k] = { __t = "Color3", r = v.R, g = v.G, b = v.B }
-		elseif type(v) ~= "table" then copy[k] = v end
-	end
-	return copy
-end
-local function deserializeS(data)
-	for k, v in pairs(data) do
-		if type(v) == "table" and v.__t == "Color3" then S[k] = Color3.new(v.r, v.g, v.b)
-		else S[k] = v end
-	end
-end
-local function encodeConfig() return CONFIG_PREFIX .. HttpService:JSONEncode(serializeS()) end
-local function decodeConfig(code)
-	if not code or code == "" then return nil end
-	code = code:gsub("^%s+", ""):gsub("%s+$", "")
-	if code:sub(1, #CONFIG_PREFIX) ~= CONFIG_PREFIX then return nil end
-	local ok, data = pcall(function() return HttpService:JSONDecode(code:sub(#CONFIG_PREFIX + 1)) end)
-	if not ok or type(data) ~= "table" then return nil end
-	return data
-end
-local function sanitizeName(name)
-	if not name or name == "" then return nil end
-	return (name:gsub("[^%w_%-]", "_"))
-end
-
-local configNameBox, codeInputBox, configListContainer
-local refreshConfigList
-section(settingsPage, "Config")
-do
-	local row = baseRow(settingsPage, 48)
-	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Position = UDim2.fromOffset(12, 0); nameLbl.Size = UDim2.new(0.25, 0, 1, 0)
-	nameLbl.BackgroundTransparency = 1; nameLbl.Text = "İsim"
-	nameLbl.Font = Enum.Font.GothamMedium; nameLbl.TextSize = 14
-	nameLbl.TextColor3 = TEXT; nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-	nameLbl.Parent = row
-	local tb = Instance.new("TextBox")
-	tb.Position = UDim2.new(0.25, 0, 0.5, -15); tb.Size = UDim2.new(0.42, 0, 0, 30)
-	tb.BackgroundColor3 = OFF; tb.BorderSizePixel = 0
-	tb.Font = Enum.Font.GothamMedium; tb.TextSize = 13; tb.TextColor3 = TEXT
-	tb.PlaceholderText = "config_adi"; tb.ClearTextOnFocus = false
-	tb.TextXAlignment = Enum.TextXAlignment.Left; tb.Parent = row
-	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 8)
-	configNameBox = tb
-	local saveBtn = Instance.new("TextButton")
-	saveBtn.AnchorPoint = Vector2.new(1, 0.5)
-	saveBtn.Position = UDim2.new(1, -8, 0.5, 0); saveBtn.Size = UDim2.new(0.28, -8, 0, 30)
-	saveBtn.BackgroundColor3 = S.ThemeColor; saveBtn.Text = "💾 Kaydet"
-	saveBtn.Font = Enum.Font.GothamBold; saveBtn.TextSize = 12; saveBtn.TextColor3 = TEXT
-	saveBtn.Parent = row
-	Instance.new("UICorner", saveBtn).CornerRadius = UDim.new(0, 8)
-	regTheme(saveBtn, "BackgroundColor3")
-	saveBtn.Activated:Connect(function()
-		if not ensureFolder() then return end
-		local name = sanitizeName(configNameBox.Text)
-		if not name then return end
-		pcall(function() writefile(CONFIG_FOLDER .. "/" .. name .. ".json", HttpService:JSONEncode(serializeS())) end)
-		configNameBox.Text = ""
-		if refreshConfigList then refreshConfigList() end
+-- AUTH UI
+function showAuthUI(onSuccess)
+	local g = Instance.new("ScreenGui")
+	g.Name = "OgdeAuth"
+	g.ResetOnSpawn = false
+	g.IgnoreGuiInset = true
+	g.DisplayOrder = 999
+	g.Parent = playerGui
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+	bg.BorderSizePixel = 0
+	bg.Parent = g
+	local p = Instance.new("Frame")
+	p.AnchorPoint = Vector2.new(0.5, 0.5)
+	p.Position = UDim2.fromScale(0.5, 0.5)
+	p.Size = UDim2.fromOffset(380, 300)
+	p.BackgroundColor3 = PANEL
+	p.BorderSizePixel = 0
+	p.Parent = g
+	Instance.new("UICorner", p).CornerRadius = UDim.new(0, 14)
+	local st = Instance.new("UIStroke", p)
+	st.Color = BLUE; st.Thickness = 1.5
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, 0, 0, 70)
+	t.BackgroundTransparency = 1; t.Text = "OGDE"
+	t.Font = Enum.Font.GothamBold; t.TextSize = 36; t.TextColor3 = BLUE; t.Parent = p
+	local sub = Instance.new("TextLabel")
+	sub.Position = UDim2.fromOffset(0, 70)
+	sub.Size = UDim2.new(1, 0, 0, 20)
+	sub.BackgroundTransparency = 1; sub.Text = "Anahtarını gir"
+	sub.Font = Enum.Font.GothamMedium; sub.TextSize = 13; sub.TextColor3 = MUTED; sub.Parent = p
+	local box = Instance.new("TextBox")
+	box.Position = UDim2.fromOffset(30, 110); box.Size = UDim2.new(1, -60, 0, 42)
+	box.BackgroundColor3 = OFF; box.BorderSizePixel = 0
+	box.Font = Enum.Font.GothamMedium; box.TextSize = 14; box.TextColor3 = TEXT
+	box.PlaceholderText = "OGDE-XXXXXXXX"; box.Text = ""; box.ClearTextOnFocus = false
+	box.Parent = p
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+	local err = Instance.new("TextLabel")
+	err.Position = UDim2.fromOffset(0, 160); err.Size = UDim2.new(1, 0, 0, 20)
+	err.BackgroundTransparency = 1; err.Text = ""
+	err.Font = Enum.Font.GothamMedium; err.TextSize = 12
+	err.TextColor3 = Color3.fromRGB(255, 100, 100); err.Parent = p
+	local btn = Instance.new("TextButton")
+	btn.Position = UDim2.new(0, 30, 0, 190); btn.Size = UDim2.new(1, -60, 0, 46)
+	btn.BackgroundColor3 = BLUE; btn.Text = "GİRİŞ"
+	btn.Font = Enum.Font.GothamBold; btn.TextSize = 15; btn.TextColor3 = TEXT
+	btn.Parent = p
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	local disc = Instance.new("TextLabel")
+	disc.Position = UDim2.fromOffset(0, 246); disc.Size = UDim2.new(1, 0, 0, 20)
+	disc.BackgroundTransparency = 1; disc.Text = "Discord: ogde"
+	disc.Font = Enum.Font.GothamMedium; disc.TextSize = 11; disc.TextColor3 = MUTED; disc.Parent = p
+	
+	btn.Activated:Connect(function()
+		local key = (box.Text or ""):gsub("%s+", "")
+		if key == "" then err.Text = "Anahtar boş"; return end
+		btn.Text = "Yükleniyor..."
+		dbLoadKeys() -- Firebase'den güncel anahtarları çek
+		task.wait(0.5)
+		local ok, msg = dbValidateKey(key)
+		if not ok then 
+			err.Text = msg
+			btn.Text = "GİRİŞ"
+			return 
+		end
+		isAuthed = true; currentKey = key; keyExp = VALID_KEYS[key].exp or 0
+		g:Destroy(); onSuccess()
 	end)
 end
-configListContainer = Instance.new("Frame")
-configListContainer.LayoutOrder = nextOrder(settingsPage)
-configListContainer.Size = UDim2.new(1, 0, 0, 0)
-configListContainer.AutomaticSize = Enum.AutomaticSize.Y
-configListContainer.BackgroundTransparency = 1
-configListContainer.Parent = settingsPage
-local configListLayout = Instance.new("UIListLayout")
-configListLayout.Padding = UDim.new(0, 4)
-configListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-configListLayout.Parent = configListContainer
-refreshConfigList = function()
-	if not configListContainer then return end
-	configListContainer:ClearAllChildren()
-	if not hasFileAPI() then
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, 0, 0, 32); lbl.BackgroundColor3 = ROW; lbl.BorderSizePixel = 0
-		lbl.Text = "⚠ Dosya API yok"; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 12
-		lbl.TextColor3 = MUTED; lbl.Parent = configListContainer
-		Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 8)
-		return
-	end
-	if not ensureFolder() then return end
-	local files = {}
-	pcall(function()
-		for _, f in ipairs(listfiles(CONFIG_FOLDER)) do
-			if f:match("%.json$") then table.insert(files, f) end
-		end
+
+if isAdmin then
+	toggleBtn.Visible = true
+	task.spawn(function() dbLoadKeys() end)
+else
+	task.spawn(function() 
+		dbLoadKeys()
+		showAuthUI(function() toggleBtn.Visible = true end) 
 	end)
-	if #files == 0 then
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, 0, 0, 32); lbl.BackgroundColor3 = ROW; lbl.BorderSizePixel = 0
-		lbl.Text = "Henüz config yok"; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 12
-		lbl.TextColor3 = MUTED; lbl.Parent = configListContainer
-		Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 8)
-		return
-	end
-	table.sort(files)
-	for i, path in ipairs(files) do
-		local filename = path:match("([^/\\]+)%.json$") or path
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, 0, 0, 36); row.LayoutOrder = i
-		row.BackgroundColor3 = ROW; row.BorderSizePixel = 0
-		row.Parent = configListContainer
-		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
-		local nameBtn = Instance.new("TextButton")
-		nameBtn.Position = UDim2.fromOffset(10, 0); nameBtn.Size = UDim2.new(1, -100, 1, 0)
-		nameBtn.BackgroundTransparency = 1; nameBtn.Text = "📄 " .. filename
-		nameBtn.Font = Enum.Font.GothamMedium; nameBtn.TextSize = 13
-		nameBtn.TextColor3 = TEXT; nameBtn.TextXAlignment = Enum.TextXAlignment.Left
-		nameBtn.Parent = row
-		local loadBtn = Instance.new("TextButton")
-		loadBtn.AnchorPoint = Vector2.new(1, 0.5); loadBtn.Position = UDim2.new(1, -44, 0.5, 0)
-		loadBtn.Size = UDim2.fromOffset(34, 26); loadBtn.BackgroundColor3 = OFF
-		loadBtn.Text = "▶"; loadBtn.TextColor3 = S.ThemeColor; loadBtn.Parent = row
-		Instance.new("UICorner", loadBtn).CornerRadius = UDim.new(0, 6)
-		local delBtn = Instance.new("TextButton")
-		delBtn.AnchorPoint = Vector2.new(1, 0.5); delBtn.Position = UDim2.new(1, -8, 0.5, 0)
-		delBtn.Size = UDim2.fromOffset(30, 26); delBtn.BackgroundColor3 = OFF
-		delBtn.Text = "✕"; delBtn.TextColor3 = Color3.fromRGB(255, 100, 100); delBtn.Parent = row
-		Instance.new("UICorner", delBtn).CornerRadius = UDim.new(0, 6)
-		local function loadFile()
-			local content
-			pcall(function() content = readfile(path) end)
-			if not content then return end
-			local ok, data = pcall(function() return HttpService:JSONDecode(content) end)
-			if ok and type(data) == "table" then
-				deserializeS(data); refreshAllVisuals(); refreshQuickBtns()
-			end
-		end
-		loadBtn.Activated:Connect(loadFile)
-		nameBtn.Activated:Connect(loadFile)
-		delBtn.Activated:Connect(function()
-			pcall(function() delfile(path) end)
-			refreshConfigList()
-		end)
-	end
 end
-refreshConfigList()
 
-section(settingsPage, "Kod Paylaş")
-button(settingsPage, "📋 Kod Al", function()
-	local code = encodeConfig()
-	pcall(function() if setclipboard then setclipboard(code) end end)
-	if codeInputBox then codeInputBox.Text = code end
+-- CANLI SÜRE
+RunService.RenderStepped:Connect(function()
+	if isAdmin then keyTimer.Text = "👑 Yönetici"; keyTimer.TextColor3 = BLUE
+	elseif currentKey and keyExp > 0 then
+		local rem = keyExp - os.time()
+		if rem > 0 then keyTimer.Text = "⏱ " .. formatTime(rem); keyTimer.TextColor3 = MUTED
+		else keyTimer.Text = "⏱ Süre doldu"; keyTimer.TextColor3 = RED end
+	else keyTimer.Text = "" end
 end)
-do
-	local row = baseRow(settingsPage, 90)
-	local lbl = rowLabel(row, "Kod")
-	lbl.Position = UDim2.fromOffset(12, 4); lbl.Size = UDim2.new(1, -24, 0, 20)
-	lbl.TextSize = 12; lbl.TextColor3 = MUTED
-	local tb = Instance.new("TextBox")
-	tb.Position = UDim2.new(0, 8, 0, 26); tb.Size = UDim2.new(1, -16, 0, 58)
-	tb.BackgroundColor3 = OFF; tb.BorderSizePixel = 0
-	tb.Font = Enum.Font.Code; tb.TextSize = 11; tb.TextColor3 = TEXT
-	tb.PlaceholderText = "OGDE1:{...}"; tb.ClearTextOnFocus = false
-	tb.TextXAlignment = Enum.TextXAlignment.Left; tb.TextYAlignment = Enum.TextYAlignment.Top
-	tb.TextWrapped = true; tb.MultiLine = true; tb.Parent = row
-	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 8)
-	codeInputBox = tb
-end
-button(settingsPage, "⬇️ Koddan Yükle", function()
-	local data = decodeConfig(codeInputBox.Text)
-	if not data then return end
-	deserializeS(data); refreshAllVisuals(); refreshQuickBtns()
-end)
-
--- KREDİLER
-do
-	local creditFrame = Instance.new("Frame")
-	creditFrame.LayoutOrder = nextOrder(settingsPage)
-	creditFrame.Size = UDim2.new(1, 0, 0, 88)
-	creditFrame.BackgroundColor3 = PANEL; creditFrame.BorderSizePixel = 0
-	creditFrame.Parent = settingsPage
-	Instance.new("UICorner", creditFrame).CornerRadius = UDim.new(0, 9)
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 3); layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center; layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = creditFrame
-	local function creditLine(order, text, color, size)
-		local lbl = Instance.new("TextLabel")
-		lbl.LayoutOrder = order; lbl.Size = UDim2.new(1, -12, 0, 18)
-		lbl.BackgroundTransparency = 1; lbl.Text = text
-		lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = size or 12
-		lbl.TextColor3 = color or MUTED; lbl.TextXAlignment = Enum.TextXAlignment.Center
-		lbl.Parent = creditFrame
-	end
-	creditLine(1, "— Ogde —", MUTED, 11)
-	creditLine(2, "Yapımcı: Muhammet", BLUE, 13)
-	creditLine(3, "Yardım: Erdem", TEXT, 12)
-	creditLine(4, "Yardım: Yusuf", TEXT, 12)
-end
 
 -- TEMİZLİK
 _G.OgdeCleanup = function()
@@ -1934,4 +1963,4 @@ _G.OgdeCleanup = function()
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
-print("[Ogde] Script yüklendi!")
+print("[Ogde] Script yüklendi! Global Key System (Firebase) Aktif.")
