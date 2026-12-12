@@ -2191,4 +2191,6 @@ end
 _KS_btn.Activated:Connect(_KS_dene)
 _KS_box.FocusLost:Connect(function(enter) if enter then _KS_dene() end end)
 
-print("[Cat] Anahtar sistemi aktif. Anahtar gir.")
+print("[Cat] Anahtar sistemi aktif. Anahtar gir.")-- ⚠️ ANAHTAR AYARI — İstediğin gibi değiştir
+local ANAHTAR_KODU = "Wmahmut"   -- Anahtarın kendisi (ne yazarsan o)
+local ANAHTAR_GUN  = 30          -- Kaç gün geçerli olacak
