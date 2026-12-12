@@ -1,4 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
+-- OGDE — Ahmetmuhammedpromax9 admin bypass + anahtar sistemi
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,8 +11,68 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-if _G.CatCleanup then pcall(_G.CatCleanup) end
-for _, n in ipairs({ "CatMenu", "CatESP_Screen" }) do
+-- ============================================================
+-- OGDE AUTH
+-- ============================================================
+local ADMIN_NAME = "Ahmetmuhammedpromax9"
+local KEY_LIST_URL = ""  -- pastebin raw URL koy (opsiyonel, global sync için)
+local KEY_FILE = "OgdeKeys.json"
+local isAdmin = (player.Name == ADMIN_NAME)
+local isAuthed = isAdmin
+local VALID_KEYS = {}
+
+local function loadLocalKeys()
+	if not (isfile and readfile) then return end
+	pcall(function()
+		if isfile(KEY_FILE) then
+			local d = HttpService:JSONDecode(readfile(KEY_FILE))
+			for k, v in pairs(d) do VALID_KEYS[k] = v end
+		end
+	end)
+end
+local function saveLocalKeys()
+	if not writefile then return end
+	pcall(function() writefile(KEY_FILE, HttpService:JSONEncode(VALID_KEYS)) end)
+end
+local function loadRemoteKeys()
+	if KEY_LIST_URL == "" then return end
+	task.spawn(function()
+		pcall(function()
+			local body = game:HttpGet(KEY_LIST_URL .. "?t=" .. os.time())
+			local d = HttpService:JSONDecode(body)
+			for k, v in pairs(d) do VALID_KEYS[k] = v end
+		end)
+	end)
+end
+loadLocalKeys()
+loadRemoteKeys()
+
+local function validateKey(key)
+	local e = VALID_KEYS[key]
+	if not e then return false, "Gecersiz anahtar" end
+	if e.exp and e.exp > 0 and os.time() > e.exp then
+		return false, "Anahtarin suresi dolmus"
+	end
+	return true
+end
+
+local function generateKey(durationSec, password)
+	local key = "OGDE-" .. HttpService:GenerateGUID(false):sub(1,8):upper()
+	VALID_KEYS[key] = {
+		exp = os.time() + durationSec,
+		pw = password or "",
+		dur = durationSec,
+		created = os.time(),
+	}
+	saveLocalKeys()
+	return key
+end
+
+-- ============================================================
+-- CLEANUP
+-- ============================================================
+if _G.OgdeCleanup then pcall(_G.OgdeCleanup) end
+for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth" }) do
 	local o = playerGui:FindFirstChild(n)
 	if o then o:Destroy() end
 end
@@ -58,9 +119,9 @@ local S = {
 	AutoClickOn = false,
 	AutoClickCps = 10,
 	AutoClickPos = nil,
-	ThemeColor = RED, MenuScale = 100, 
-	ButtonEmoji = "🇦🇿", 
-	ButtonImage = "", 
+	ThemeColor = RED, MenuScale = 100,
+	ButtonEmoji = "🇦🇿",
+	ButtonImage = "",
 	QuickBtnShow = {},
 }
 
@@ -85,7 +146,7 @@ end
 -- GUI (MENÜ)
 ----------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
-gui.Name = "CatMenu"
+gui.Name = "OgdeMenu"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 10
@@ -143,7 +204,7 @@ local title = Instance.new("TextLabel")
 title.Position = UDim2.fromOffset(0, 8)
 title.Size = UDim2.new(1, 0, 0, 38)
 title.BackgroundTransparency = 1
-title.Text = "Cat"
+title.Text = "Ogde"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 22
 title.TextColor3 = S.ThemeColor
@@ -159,7 +220,7 @@ local header = Instance.new("TextLabel")
 header.Position = UDim2.fromOffset(6, 6)
 header.Size = UDim2.new(1, -12, 0, 34)
 header.BackgroundTransparency = 1
-header.Text = "Cat"
+header.Text = "Ogde"
 header.Font = Enum.Font.GothamBold
 header.TextSize = 20
 header.TextColor3 = TEXT
@@ -760,7 +821,6 @@ task.spawn(function()
 			local cps = math.clamp(S.AutoClickCps, 1, 200)
 			local delay = 1 / cps
 			task.wait(delay)
-			
 			pcall(function()
 				VirtualInputManager:SendMouseButtonEvent(S.AutoClickPos.X, S.AutoClickPos.Y, 0, true, game, 1)
 				task.wait(0.01)
@@ -927,11 +987,11 @@ section(settingsPage, "Görünüm")
 colorPick(settingsPage, "Tema Rengi", "ThemeColor", THEME_PALETTE, function() applyTheme() end)
 
 section(settingsPage, "Buton")
-textInput(settingsPage, "Buton Emojisi", "ButtonEmoji", function(v) 
+textInput(settingsPage, "Buton Emojisi", "ButtonEmoji", function(v)
 	if toggleBtn and S.ButtonImage == "" then toggleBtn.Text = v end
 end)
 
-textInput(settingsPage, "Görsel ID (Decal)", "ButtonImage", function(v) 
+textInput(settingsPage, "Görsel ID (Decal)", "ButtonImage", function(v)
 	if toggleBtn then
 		if v ~= "" then
 			toggleBtn.Text = ""
@@ -942,6 +1002,159 @@ textInput(settingsPage, "Görsel ID (Decal)", "ButtonImage", function(v)
 		end
 	end
 end)
+
+-- ============================================================
+-- ADMIN PANEL (Settings içine)
+-- ============================================================
+if isAdmin then
+	section(settingsPage, "🔑 Anahtar Yönetimi (Admin)")
+
+	local adminFrame = Instance.new("Frame")
+	adminFrame.LayoutOrder = nextOrder(settingsPage)
+	adminFrame.Size = UDim2.new(1, 0, 0, 300)
+	adminFrame.BackgroundColor3 = PANEL
+	adminFrame.BorderSizePixel = 0
+	adminFrame.Parent = settingsPage
+	Instance.new("UICorner", adminFrame).CornerRadius = UDim.new(0, 9)
+
+	local function lbl(txt, y, h)
+		local l = Instance.new("TextLabel")
+		l.Position = UDim2.fromOffset(10, y)
+		l.Size = UDim2.new(1, -20, 0, h or 18)
+		l.BackgroundTransparency = 1
+		l.Text = txt
+		l.Font = Enum.Font.GothamMedium
+		l.TextSize = 12
+		l.TextColor3 = MUTED
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.Parent = adminFrame
+		return l
+	end
+
+	lbl("Süre", 6)
+	local durBox = Instance.new("TextBox")
+	durBox.Position = UDim2.fromOffset(10, 26)
+	durBox.Size = UDim2.new(0.3, -15, 0, 28)
+	durBox.BackgroundColor3 = OFF
+	durBox.Font = Enum.Font.GothamBold
+	durBox.TextSize = 13
+	durBox.TextColor3 = TEXT
+	durBox.Text = "1"
+	durBox.Parent = adminFrame
+	Instance.new("UICorner", durBox).CornerRadius = UDim.new(0, 6)
+
+	local unitBtn = Instance.new("TextButton")
+	unitBtn.Position = UDim2.new(0.3, 0, 0, 26)
+	unitBtn.Size = UDim2.new(0.4, -10, 0, 28)
+	unitBtn.BackgroundColor3 = OFF
+	unitBtn.Font = Enum.Font.GothamBold
+	unitBtn.TextSize = 12
+	unitBtn.TextColor3 = TEXT
+	unitBtn.Parent = adminFrame
+	Instance.new("UICorner", unitBtn).CornerRadius = UDim.new(0, 6)
+	local unitCycle = { {1, "Saniye"}, {60, "Dakika"}, {86400, "Gün"}, {604800, "Hafta"}, {2592000, "Ay"}, {31536000, "Yıl"} }
+	local unitIdx = 4
+	unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
+	unitBtn.Activated:Connect(function()
+		unitIdx = unitIdx % #unitCycle + 1
+		unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
+	end)
+
+	lbl("Şifre (boş = şifresiz)", 60)
+	local pwBox = Instance.new("TextBox")
+	pwBox.Position = UDim2.fromOffset(10, 80)
+	pwBox.Size = UDim2.new(1, -20, 0, 28)
+	pwBox.BackgroundColor3 = OFF
+	pwBox.Font = Enum.Font.GothamMedium
+	pwBox.TextSize = 13
+	pwBox.TextColor3 = TEXT
+	pwBox.PlaceholderText = "ör: whatsapp123"
+	pwBox.Text = ""
+	pwBox.ClearTextOnFocus = false
+	pwBox.Parent = adminFrame
+	Instance.new("UICorner", pwBox).CornerRadius = UDim.new(0, 6)
+
+	local genBtn = Instance.new("TextButton")
+	genBtn.Position = UDim2.fromOffset(10, 118)
+	genBtn.Size = UDim2.new(1, -20, 0, 34)
+	genBtn.BackgroundColor3 = S.ThemeColor
+	genBtn.Text = "➕ Anahtar Üret"
+	genBtn.Font = Enum.Font.GothamBold
+	genBtn.TextSize = 13
+	genBtn.TextColor3 = TEXT
+	genBtn.Parent = adminFrame
+	Instance.new("UICorner", genBtn).CornerRadius = UDim.new(0, 7)
+
+	local outBox = Instance.new("TextBox")
+	outBox.Position = UDim2.fromOffset(10, 158)
+	outBox.Size = UDim2.new(1, -20, 0, 50)
+	outBox.BackgroundColor3 = OFF
+	outBox.Font = Enum.Font.Code
+	outBox.TextSize = 11
+	outBox.TextColor3 = TEXT
+	outBox.Text = ""
+	outBox.PlaceholderText = "Üretilen anahtar burada görünür"
+	outBox.TextWrapped = true
+	outBox.MultiLine = true
+	outBox.ClearTextOnFocus = false
+	outBox.Parent = adminFrame
+	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
+
+	local copyKeyBtn = Instance.new("TextButton")
+	copyKeyBtn.Position = UDim2.fromOffset(10, 214)
+	copyKeyBtn.Size = UDim2.new(0.49, -15, 0, 26)
+	copyKeyBtn.BackgroundColor3 = OFF
+	copyKeyBtn.Text = "📋 Anahtarı Kopyala"
+	copyKeyBtn.Font = Enum.Font.GothamBold
+	copyKeyBtn.TextSize = 11
+	copyKeyBtn.TextColor3 = S.ThemeColor
+	copyKeyBtn.Parent = adminFrame
+	Instance.new("UICorner", copyKeyBtn).CornerRadius = UDim.new(0, 6)
+
+	local exportBtn = Instance.new("TextButton")
+	exportBtn.Position = UDim2.new(0.51, 5, 0, 214)
+	exportBtn.Size = UDim2.new(0.49, -15, 0, 26)
+	exportBtn.BackgroundColor3 = OFF
+	exportBtn.Text = "📤 Tümünü JSON Kopyala"
+	exportBtn.Font = Enum.Font.GothamBold
+	exportBtn.TextSize = 11
+	exportBtn.TextColor3 = S.ThemeColor
+	exportBtn.Parent = adminFrame
+	Instance.new("UICorner", exportBtn).CornerRadius = UDim.new(0, 6)
+
+	local infoLbl = Instance.new("TextLabel")
+	infoLbl.Position = UDim2.fromOffset(10, 244)
+	infoLbl.Size = UDim2.new(1, -20, 0, 50)
+	infoLbl.BackgroundTransparency = 1
+	infoLbl.Text = "ℹ️ Pastebin'e 'Tümünü JSON Kopyala' çıktısını yapıştır → raw linkini kodun üstündeki KEY_LIST_URL'e yaz → herkeste çalışır."
+	infoLbl.Font = Enum.Font.GothamMedium
+	infoLbl.TextSize = 10
+	infoLbl.TextColor3 = MUTED
+	infoLbl.TextWrapped = true
+	infoLbl.TextXAlignment = Enum.TextXAlignment.Left
+	infoLbl.TextYAlignment = Enum.TextYAlignment.Top
+	infoLbl.Parent = adminFrame
+
+	genBtn.Activated:Connect(function()
+		local n = tonumber(durBox.Text) or 1
+		local sec = n * unitCycle[unitIdx][1]
+		local key = generateKey(sec, pwBox.Text)
+		outBox.Text = key
+		pcall(function() if setclipboard then setclipboard(key) end end)
+	end)
+
+	copyKeyBtn.Activated:Connect(function()
+		if outBox.Text ~= "" then
+			pcall(function() if setclipboard then setclipboard(outBox.Text) end end)
+		end
+	end)
+
+	exportBtn.Activated:Connect(function()
+		local json = HttpService:JSONEncode(VALID_KEYS)
+		pcall(function() if setclipboard then setclipboard(json) end end)
+		outBox.Text = "JSON kopyalandı! Pastebin'e yapıştır."
+	end)
+end
 
 selectTab("Player")
 
@@ -1040,8 +1253,9 @@ fovStroke.Thickness = 2
 fovStroke.Parent = fovCircle
 
 local aimTarget = nil
-pcall(function() RunService:UnbindFromRenderStep("CatAimbot") end)
-RunService:BindToRenderStep("CatAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
+RunService:BindToRenderStep("OgdeAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+	if not isAuthed then return end
 	fovCircle.Visible = S.AimOn
 	if not S.AimOn then aimTarget = nil; return end
 	fovCircle.Size = UDim2.fromOffset(S.Fov * 2, S.Fov * 2)
@@ -1055,13 +1269,13 @@ RunService:BindToRenderStep("CatAimbot", Enum.RenderPriority.Camera.Value + 1, f
 	end
 end)
 
-_G.CatAimbot = {
+_G.OgdeAimbot = {
 	AutoFireEnabled = function() return S.AimOn and S.AutoFire end,
 	GetTargetPosition = function() return aimTarget and predictedPos(aimTarget, S.Predict) or nil end,
 }
 
 ----------------------------------------------------------------
--- SİLENT AİM (GÜVENLİ SÜRÜM)
+-- SİLENT AİM
 ----------------------------------------------------------------
 local silentFovCircle = Instance.new("Frame")
 silentFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1083,8 +1297,9 @@ local cachedHitDecision = true
 local cachedHeadDecision = false
 local triggerWasVisible = false
 
-pcall(function() RunService:UnbindFromRenderStep("CatSilentAim") end)
-RunService:BindToRenderStep("CatSilentAim", Enum.RenderPriority.Camera.Value + 1, function()
+pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
+RunService:BindToRenderStep("OgdeSilentAim", Enum.RenderPriority.Camera.Value + 1, function()
+	if not isAuthed then silentTarget = nil; silentFovCircle.Visible = false; return end
 	silentFovCircle.Visible = S.SilentAimOn and S.SilentFovOn
 	if S.SilentAimOn and S.SilentFovOn then
 		silentFovCircle.Size = UDim2.fromOffset(S.SilentFov * 2, S.SilentFov * 2)
@@ -1124,7 +1339,6 @@ RunService:BindToRenderStep("CatSilentAim", Enum.RenderPriority.Camera.Value + 1
 		silentTarget = nil
 	end
 
-	-- === TRIGGER (görünür olduğunda 1 kere tıkla) ===
 	if S.SilentTrigger then
 		local trigVisible = getTarget(S.SilentHitbox, S.SilentFov, true, S.SilentTeam, S.SilentRange)
 		if trigVisible and not triggerWasVisible then
@@ -1151,7 +1365,7 @@ pcall(function()
 
 	mt.__namecall = newcclosure(function(self, ...)
 		local method = getnamecallmethod()
-		if S.SilentAimOn and silentTarget and silentTarget.Parent then
+		if isAuthed and S.SilentAimOn and silentTarget and silentTarget.Parent then
 			if method == "Raycast" and self == workspace then
 				local origin, direction, params = ...
 				if typeof(direction) == "Vector3" then
@@ -1196,7 +1410,7 @@ pcall(function()
 	mt.__index = newcclosure(function(self, key)
 		if self == mouse then
 			if key == "Origin" then mouseOriginCache = oldIndex(self, key) end
-			if S.SilentAimOn and silentTarget and silentTarget.Parent then
+			if isAuthed and S.SilentAimOn and silentTarget and silentTarget.Parent then
 				if key == "Target" then return silentTarget
 				elseif key == "TargetSurface" then return Vector3.new(0, 1, 0)
 				elseif key == "Hit" then return CFrame.new(silentTarget.Position)
@@ -1215,8 +1429,9 @@ end)
 -- NO RECOIL
 ----------------------------------------------------------------
 local lastCamRot = nil
-pcall(function() RunService:UnbindFromRenderStep("CatNoRecoil") end)
-RunService:BindToRenderStep("CatNoRecoil", Enum.RenderPriority.Camera.Value + 2, function()
+pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
+RunService:BindToRenderStep("OgdeNoRecoil", Enum.RenderPriority.Camera.Value + 2, function()
+	if not isAuthed then return end
 	if S.NoRecoil then
 		local cam = workspace.CurrentCamera
 		if not lastCamRot then lastCamRot = cam.CFrame.Rotation end
@@ -1230,7 +1445,7 @@ end)
 -- ESP
 ----------------------------------------------------------------
 local espGui = Instance.new("ScreenGui")
-espGui.Name = "CatESP_Screen"
+espGui.Name = "OgdeESP_Screen"
 espGui.ResetOnSpawn = false
 espGui.IgnoreGuiInset = true
 espGui.DisplayOrder = 998
@@ -1325,6 +1540,7 @@ local function createEsp(plr)
 end
 
 RunService.RenderStepped:Connect(function()
+	if not isAuthed then return end
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local camPos = cam.CFrame.Position
@@ -1429,6 +1645,7 @@ local function stopCarSpeed()
 end
 
 RunService.Heartbeat:Connect(function(dt)
+	if not isAuthed then return end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -1568,7 +1785,7 @@ end)
 -- YANDAKİ BUTON
 ----------------------------------------------------------------
 local toggleBtn = Instance.new("TextButton")
-toggleBtn.Name = "CatToggle"
+toggleBtn.Name = "OgdeToggle"
 toggleBtn.AnchorPoint = Vector2.new(0, 0.5)
 toggleBtn.Position = UDim2.new(0, 10, 0.5, 0)
 toggleBtn.Size = UDim2.fromOffset(60, 60)
@@ -1578,6 +1795,7 @@ toggleBtn.TextColor3 = TEXT
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.ZIndex = 10
 toggleBtn.Parent = gui
+toggleBtn.Visible = false -- auth geçene kadar gizli
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
 local tStroke = Instance.new("UIStroke")
 tStroke.Color = S.ThemeColor
@@ -1585,7 +1803,6 @@ tStroke.Thickness = 2
 tStroke.Parent = toggleBtn
 regTheme(tStroke, "Color")
 
--- Butonun görsel mi emoji mi olacağını ayarla
 if S.ButtonImage ~= "" then
 	toggleBtn.Text = ""
 	toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
@@ -1596,6 +1813,7 @@ end
 local openInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local isOpen = false
 local function toggleMenu()
+	if not isAuthed then return end
 	isOpen = not isOpen
 	local target = S.MenuScale / 100
 	if isOpen then
@@ -1644,10 +1862,143 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 ----------------------------------------------------------------
+-- AUTH UI (Admin değilse göster)
+----------------------------------------------------------------
+local function showAuthUI(onSuccess)
+	local g = Instance.new("ScreenGui")
+	g.Name = "OgdeAuth"
+	g.ResetOnSpawn = false
+	g.IgnoreGuiInset = true
+	g.DisplayOrder = 999
+	g.Parent = playerGui
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+	bg.BorderSizePixel = 0
+	bg.Parent = g
+
+	local p = Instance.new("Frame")
+	p.AnchorPoint = Vector2.new(0.5, 0.5)
+	p.Position = UDim2.fromScale(0.5, 0.5)
+	p.Size = UDim2.fromOffset(380, 340)
+	p.BackgroundColor3 = PANEL
+	p.BorderSizePixel = 0
+	p.Parent = g
+	Instance.new("UICorner", p).CornerRadius = UDim.new(0, 14)
+	local st = Instance.new("UIStroke", p)
+	st.Color = S.ThemeColor
+	st.Thickness = 1.5
+
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.new(1, 0, 0, 70)
+	t.BackgroundTransparency = 1
+	t.Text = "OGDE"
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 36
+	t.TextColor3 = S.ThemeColor
+	t.Parent = p
+
+	local sub = Instance.new("TextLabel")
+	sub.Position = UDim2.fromOffset(0, 70)
+	sub.Size = UDim2.new(1, 0, 0, 20)
+	sub.BackgroundTransparency = 1
+	sub.Text = "Anahtarını gir"
+	sub.Font = Enum.Font.GothamMedium
+	sub.TextSize = 13
+	sub.TextColor3 = MUTED
+	sub.Parent = p
+
+	local box = Instance.new("TextBox")
+	box.Position = UDim2.fromOffset(30, 110)
+	box.Size = UDim2.new(1, -60, 0, 42)
+	box.BackgroundColor3 = OFF
+	box.BorderSizePixel = 0
+	box.Font = Enum.Font.GothamMedium
+	box.TextSize = 14
+	box.TextColor3 = TEXT
+	box.PlaceholderText = "OGDE-XXXXXXXX"
+	box.Text = ""
+	box.ClearTextOnFocus = false
+	box.Parent = p
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+
+	local pwBox = Instance.new("TextBox")
+	pwBox.Position = UDim2.fromOffset(30, 160)
+	pwBox.Size = UDim2.new(1, -60, 0, 42)
+	pwBox.BackgroundColor3 = OFF
+	pwBox.BorderSizePixel = 0
+	pwBox.Font = Enum.Font.GothamMedium
+	pwBox.TextSize = 14
+	pwBox.TextColor3 = TEXT
+	pwBox.PlaceholderText = "Şifre (varsa)"
+	pwBox.Text = ""
+	pwBox.ClearTextOnFocus = false
+	pwBox.Parent = p
+	Instance.new("UICorner", pwBox).CornerRadius = UDim.new(0, 8)
+
+	local err = Instance.new("TextLabel")
+	err.Position = UDim2.fromOffset(0, 210)
+	err.Size = UDim2.new(1, 0, 0, 20)
+	err.BackgroundTransparency = 1
+	err.Text = ""
+	err.Font = Enum.Font.GothamMedium
+	err.TextSize = 12
+	err.TextColor3 = Color3.fromRGB(255, 100, 100)
+	err.Parent = p
+
+	local btn = Instance.new("TextButton")
+	btn.Position = UDim2.new(0, 30, 0, 240)
+	btn.Size = UDim2.new(1, -60, 0, 46)
+	btn.BackgroundColor3 = S.ThemeColor
+	btn.Text = "GİRİŞ"
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 15
+	btn.TextColor3 = TEXT
+	btn.Parent = p
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+	local disc = Instance.new("TextLabel")
+	disc.Position = UDim2.fromOffset(0, 296)
+	disc.Size = UDim2.new(1, 0, 0, 20)
+	disc.BackgroundTransparency = 1
+	disc.Text = "Anahtar yok mu? Discord: ogde"
+	disc.Font = Enum.Font.GothamMedium
+	disc.TextSize = 11
+	disc.TextColor3 = MUTED
+	disc.Parent = p
+
+	btn.Activated:Connect(function()
+		local key = (box.Text or ""):gsub("%s+", "")
+		local pw = pwBox.Text or ""
+		if key == "" then err.Text = "Anahtar boş"; return end
+		local ok, msg = validateKey(key)
+		if not ok then err.Text = msg; return end
+		local entry = VALID_KEYS[key]
+		if entry.pw and entry.pw ~= "" and entry.pw ~= pw then
+			err.Text = "Şifre yanlış"; return
+		end
+		isAuthed = true
+		g:Destroy()
+		onSuccess()
+	end)
+end
+
+if isAdmin then
+	toggleBtn.Visible = true
+	print("[Ogde] Yönetici hesabı: " .. player.Name .. " — anahtar gerekmez")
+else
+	showAuthUI(function()
+		toggleBtn.Visible = true
+		print("[Ogde] Anahtar kabul edildi")
+	end)
+end
+
+----------------------------------------------------------------
 -- CONFIG
 ----------------------------------------------------------------
-local CONFIG_FOLDER = "CatConfigs"
-local CONFIG_PREFIX = "CAT1:"
+local CONFIG_FOLDER = "OgdeConfigs"
+local CONFIG_PREFIX = "OGDE1:"
 
 local function hasFileAPI()
 	return writefile and readfile and isfile and delfile and listfiles and makefolder and isfolder
@@ -1882,7 +2233,7 @@ refreshConfigList = function()
 				deserializeS(data)
 				refreshAllVisuals()
 				refreshQuickBtns()
-				if toggleBtn then 
+				if toggleBtn then
 					if S.ButtonImage ~= "" then
 						toggleBtn.Text = ""
 						toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
@@ -1910,7 +2261,7 @@ section(settingsPage, "Kod Paylaş")
 button(settingsPage, "📋 Kod Al (panoya kopyala)", function()
 	local code = encodeConfig()
 	pcall(function() if setclipboard then setclipboard(code) end end)
-	pcall(function() print("[Cat] KOD:\n" .. code) end)
+	pcall(function() print("[Ogde] KOD:\n" .. code) end)
 	if codeInputBox then codeInputBox.Text = code end
 end)
 
@@ -1930,7 +2281,7 @@ do
 	tb.TextSize = 11
 	tb.TextColor3 = TEXT
 	tb.Text = ""
-	tb.PlaceholderText = "CAT1:{...}"
+	tb.PlaceholderText = "OGDE1:{...}"
 	tb.ClearTextOnFocus = false
 	tb.TextXAlignment = Enum.TextXAlignment.Left
 	tb.TextYAlignment = Enum.TextYAlignment.Top
@@ -1952,7 +2303,7 @@ button(settingsPage, "⬇️ Koddan Yükle", function()
 	deserializeS(data)
 	refreshAllVisuals()
 	refreshQuickBtns()
-	if toggleBtn then 
+	if toggleBtn then
 		if S.ButtonImage ~= "" then
 			toggleBtn.Text = ""
 			toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
@@ -1996,7 +2347,7 @@ do
 		return lbl
 	end
 
-	creditLine(1, "— Cat —", MUTED, 11)
+	creditLine(1, "— Ogde —", MUTED, 11)
 	creditLine(2, "Yapımcı: Muhammet", S.ThemeColor, 13)
 	creditLine(3, "Yardım: Erdem", TEXT, 12)
 	creditLine(4, "Yardım: Yusuf", TEXT, 12)
@@ -2005,10 +2356,10 @@ end
 ----------------------------------------------------------------
 -- TEMİZLİK
 ----------------------------------------------------------------
-_G.CatCleanup = function()
-	pcall(function() RunService:UnbindFromRenderStep("CatAimbot") end)
-	pcall(function() RunService:UnbindFromRenderStep("CatNoRecoil") end)
-	pcall(function() RunService:UnbindFromRenderStep("CatSilentAim") end)
+_G.OgdeCleanup = function()
+	pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
+	pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
+	pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -2027,7 +2378,7 @@ _G.CatCleanup = function()
 	end
 	gui:Destroy()
 	espGui:Destroy()
-	_G.CatAimbot = nil
+	_G.OgdeAimbot = nil
 end
 
-print("[Cat] Script başarıyla yüklendi!") bu Roblox scriptine anahtar ekle kodun sonuna böyle bir şey ekle anahtarı kullanabilecek kişinin ismi bir de anahtarın süresi birde anahtar ben kendim yapabileyim yani anladın mı
+print("[Ogde] Script başarıyla yüklendi!")
