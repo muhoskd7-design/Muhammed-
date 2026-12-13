@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Hitbox Head/Body + Uzun Anahtar + Kalıcı Anahtar
+-- OGDE — Görsel Hitbox Kutusu (Resimdeki gibi) + Uzun Anahtar + Kalıcı Anahtar
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -59,9 +59,6 @@ local function clearKeyFromDisk()
 	end)
 end
 
--- ============================================================
--- SERIALIZE
--- ============================================================
 local function serializeVal(v)
 	if typeof(v) == "Color3" then return { __type = "Color3", R = v.R, G = v.G, B = v.B }
 	elseif typeof(v) == "Vector2" then return { __type = "Vector2", X = v.X, Y = v.Y }
@@ -78,9 +75,6 @@ local function deserializeVal(v)
 	return v
 end
 
--- ============================================================
--- KEY DB
--- ============================================================
 local function dbSaveKey(key, exp)
 	if FIREBASE_URL == "" then return end
 	pcall(function()
@@ -136,7 +130,6 @@ local function timeAgo(unixTime)
 	return math.floor(diff/86400) .. "g önce"
 end
 
--- ✅ UZUN ANAHTAR (OGDE-896KHD9820HS4 formatı - 12 karakter)
 local function generateKeyCode()
 	local chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	local parts = {}
@@ -226,9 +219,10 @@ local S = {
 	EspMM2 = false, EspDistance = 500, EspItem = true,
 	BhopOn = false, BhopBoost = 50, BhopAuto = true,
 	NoclipOn = false, AntiFlingOn = false,
-	-- ✅ HITBOX (Head + Body ayrı ayrı)
+	-- ✅ YENİ HITBOX
 	HitboxOn = false, HitboxSize = 3,
 	HitboxHead = true, HitboxBody = true,
+	HitboxShowBox = true, -- Resimdeki gibi görünür kırmızı kutu
 	-- ✅ REACH
 	ReachOn = false, ReachValue = 15,
 	SafeMode = false, RiskMeterOn = true, RiskMeterX = 0.99, RiskMeterY = 0.01,
@@ -1719,6 +1713,7 @@ toggle(playerPage, "Hitbox Genişlet", "HitboxOn", nil, hitboxSettings, "Hitbox 
 slider(hitboxSettings, "Hitbox Boyutu", "HitboxSize", 1, 10, 1, "x%d")
 toggle(hitboxSettings, "🎯 Kafa Hitbox", "HitboxHead")
 toggle(hitboxSettings, "🫀 Gövde Hitbox", "HitboxBody")
+toggle(hitboxSettings, "👁️ Kırmızı Kutuyu Göster", "HitboxShowBox")
 
 local reachSettings = createSettingsContainer()
 toggle(playerPage, "Reach", "ReachOn", nil, reachSettings, "Reach Ayarları")
@@ -2400,7 +2395,7 @@ RunService.RenderStepped:Connect(function()
 end)
 Players.PlayerRemoving:Connect(removeEsp)
 
--- ============ HAREKET + HITBOX + REACH ============
+-- ============ HAREKET + HITBOX KUTUSU + REACH ============
 local savedSpeed, savedBhopSpeed = nil, nil
 local spinning = false
 local flyBV, flyBG = nil, nil
@@ -2442,41 +2437,66 @@ local function stopCarSpeed()
 	if carSpeedBV then carSpeedBV:Destroy() carSpeedBV = nil end
 end
 
--- ✅ HITBOX - Sadece Head / Body seçili olanlara uygula, görünmez, boyut çarpanlı
-local function getHitboxPartsList(char)
-	local list = {}
-	if S.HitboxHead then
-		local head = char:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then table.insert(list, head) end
-	end
-	if S.HitboxBody then
-		local ut = char:FindFirstChild("UpperTorso")
-		local t = char:FindFirstChild("Torso")
-		local lt = char:FindFirstChild("LowerTorso")
-		if ut and ut:IsA("BasePart") then table.insert(list, ut) end
-		if t and t:IsA("BasePart") then table.insert(list, t) end
-		if lt and lt:IsA("BasePart") then table.insert(list, lt) end
-	end
-	return list
-end
-
+-- ✅ GÖRSEL HITBOX KUTUSU (Resimdeki gibi kırmızı şeffaf)
 local function applyHitboxToPlayer(plr)
 	if not plr or plr == player then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not char or not hum or hum.Health <= 0 then return end
-	local parts = getHitboxPartsList(char)
-	for _, part in ipairs(parts) do
-		if part and part:IsA("BasePart") then
-			if not part:GetAttribute("OgdeOrigSize") then
-				part:SetAttribute("OgdeOrigSize", part.Size)
-				part:SetAttribute("OgdeOrigTransparency", part.Transparency)
+
+	-- Kafa Kutusu
+	local head = char:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local existing = char:FindFirstChild("OgdeHitbox_Head")
+		if S.HitboxHead then
+			if not existing then
+				existing = Instance.new("Part")
+				existing.Name = "OgdeHitbox_Head"
+				existing.Color = Color3.fromRGB(255, 50, 50)
+				existing.Material = Enum.Material.SmoothPlastic
+				existing.Transparency = S.HitboxShowBox and 0.6 or 1
+				existing.CanCollide = false
+				existing.CanQuery = true
+				existing.Massless = true
+				existing.Parent = char
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = head
+				weld.Part1 = existing
+				weld.Parent = existing
 			end
-			local origSize = part:GetAttribute("OgdeOrigSize")
-			if typeof(origSize) == "Vector3" then
-				part.Size = origSize * S.HitboxSize
-				part.Transparency = 1
+			existing.Size = head.Size * S.HitboxSize
+			existing.CFrame = head.CFrame
+			existing.Transparency = S.HitboxShowBox and 0.6 or 1
+		elseif existing then
+			existing:Destroy()
+		end
+	end
+
+	-- Gövde Kutusu
+	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		local existing = char:FindFirstChild("OgdeHitbox_Body")
+		if S.HitboxBody then
+			if not existing then
+				existing = Instance.new("Part")
+				existing.Name = "OgdeHitbox_Body"
+				existing.Color = Color3.fromRGB(255, 50, 50)
+				existing.Material = Enum.Material.SmoothPlastic
+				existing.Transparency = S.HitboxShowBox and 0.6 or 1
+				existing.CanCollide = false
+				existing.CanQuery = true
+				existing.Massless = true
+				existing.Parent = char
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = torso
+				weld.Part1 = existing
+				weld.Parent = existing
 			end
+			existing.Size = torso.Size * S.HitboxSize
+			existing.CFrame = torso.CFrame
+			existing.Transparency = S.HitboxShowBox and 0.6 or 1
+		elseif existing then
+			existing:Destroy()
 		end
 	end
 end
@@ -2485,23 +2505,10 @@ local function removeHitboxFromPlayer(plr)
 	if not plr or plr == player then return end
 	local char = plr.Character
 	if not char then return end
-	-- TÜM partları geri al
-	local parts = {
-		char:FindFirstChild("Head"),
-		char:FindFirstChild("UpperTorso"),
-		char:FindFirstChild("Torso"),
-		char:FindFirstChild("LowerTorso"),
-	}
-	for _, part in ipairs(parts) do
-		if part and part:IsA("BasePart") then
-			local origSize = part:GetAttribute("OgdeOrigSize")
-			local origTrans = part:GetAttribute("OgdeOrigTransparency")
-			if typeof(origSize) == "Vector3" then part.Size = origSize end
-			if origTrans then part.Transparency = origTrans end
-			part:SetAttribute("OgdeOrigSize", nil)
-			part:SetAttribute("OgdeOrigTransparency", nil)
-		end
-	end
+	local hbHead = char:FindFirstChild("OgdeHitbox_Head")
+	local hbBody = char:FindFirstChild("OgdeHitbox_Body")
+	if hbHead then hbHead:Destroy() end
+	if hbBody then hbBody:Destroy() end
 end
 
 -- ✅ REACH
@@ -2553,7 +2560,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	
-	-- Hitbox — 0.15s throttle
+	-- Hitbox Kutusu Güncelle (0.15s throttle)
 	hitboxAccum = hitboxAccum + dt
 	if hitboxAccum >= 0.15 then
 		hitboxAccum = 0
@@ -2568,7 +2575,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	
-	-- Reach — 0.2s throttle
+	-- Reach Güncelle (0.2s throttle)
 	if os.clock() - reachLastApply > 0.2 and char then
 		reachLastApply = os.clock()
 		if S.ReachOn then pcall(applyReach, char)
@@ -2834,7 +2841,6 @@ task.spawn(function()
 	end
 end)
 
--- ============ AUTH ============
 function showAuthUI(onSuccess)
 	local g = Instance.new("ScreenGui")
 	g.Name = "OgdeAuth"
@@ -2903,7 +2909,6 @@ function showAuthUI(onSuccess)
 		isAuthed = true
 		currentKey = key
 		keyExp = VALID_KEYS[key].exp or 0
-		-- ✅ Diske kaydet
 		saveKeyToDisk(key, keyExp)
 		task.spawn(trackUsage)
 		g:Destroy()
@@ -2911,17 +2916,14 @@ function showAuthUI(onSuccess)
 	end)
 end
 
--- ✅ Kalıcı anahtar kontrolü
 if isAdmin then
 	task.spawn(function() dbLoadKeys() end)
 else
 	task.spawn(function() 
 		dbLoadKeys()
-		-- Önce disk'ten yükle
 		local saved = loadKeyFromDisk()
 		if saved and saved.key and saved.exp then
 			if saved.exp > os.time() then
-				-- Hala geçerli mi kontrol et
 				local ok = dbValidateKey(saved.key)
 				if ok then
 					isAuthed = true
@@ -2931,10 +2933,8 @@ else
 					return
 				end
 			end
-			-- Geçersiz → sil
 			clearKeyFromDisk()
 		end
-		-- Kayıt yok veya geçersiz → auth ekranı
 		task.wait(0.3)
 		showAuthUI(function() end) 
 	end)
@@ -2985,4 +2985,4 @@ _G.OgdeCleanup = function()
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
-print("[Ogde] ✅ Hitbox Head/Body + Uzun Anahtar + Kalıcı Anahtar hazır!") bu Roblox script Hitbox yukardaki fotoğraf gibi olsun ayarlayabilelim rengini saydamlığını da
+print("[Ogde] ✅ Görsel Hitbox Kutusu hazır!")
