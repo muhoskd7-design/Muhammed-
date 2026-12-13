@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — ESP Smooth Fix (RenderStepped + Smart Cache)
+-- OGDE — Hitbox Head/Body + Uzun Anahtar + Kalıcı Anahtar
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -13,13 +13,55 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local FIREBASE_URL = "https://ogde-keys-default-rtdb.europe-west1.firebasedatabase.app"
-local ADMIN_NAME = "Ahmetmuhammedpromax9"
-local isAdmin = (player.Name == ADMIN_NAME)
+
+-- ✅ ÇOKLU ADMIN
+local ADMIN_NAMES = {
+	["Ahmetmuhammedpromax9"] = true,
+	["tevfik4756"] = true,
+}
+local isAdmin = ADMIN_NAMES[player.Name] == true
+
 local isAuthed = isAdmin
 local currentKey = nil
 local keyExp = 0
 local VALID_KEYS = {}
 
+-- ============================================================
+-- ✅ KALICI ANAHTAR (writefile ile disk)
+-- ============================================================
+local SAVE_FILE = "ogde_key.txt"
+
+local function saveKeyToDisk(key, exp)
+	pcall(function()
+		if writefile then
+			writefile(SAVE_FILE, HttpService:JSONEncode({ key = key, exp = exp }))
+		end
+	end)
+end
+
+local function loadKeyFromDisk()
+	local result = nil
+	pcall(function()
+		if isfile and readfile and isfile(SAVE_FILE) then
+			local content = readfile(SAVE_FILE)
+			local data = HttpService:JSONDecode(content)
+			if data and data.key and data.exp then
+				result = { key = data.key, exp = data.exp }
+			end
+		end
+	end)
+	return result
+end
+
+local function clearKeyFromDisk()
+	pcall(function()
+		if writefile then writefile(SAVE_FILE, "null") end
+	end)
+end
+
+-- ============================================================
+-- SERIALIZE
+-- ============================================================
 local function serializeVal(v)
 	if typeof(v) == "Color3" then return { __type = "Color3", R = v.R, G = v.G, B = v.B }
 	elseif typeof(v) == "Vector2" then return { __type = "Vector2", X = v.X, Y = v.Y }
@@ -36,6 +78,9 @@ local function deserializeVal(v)
 	return v
 end
 
+-- ============================================================
+-- KEY DB
+-- ============================================================
 local function dbSaveKey(key, exp)
 	if FIREBASE_URL == "" then return end
 	pcall(function()
@@ -91,8 +136,19 @@ local function timeAgo(unixTime)
 	return math.floor(diff/86400) .. "g önce"
 end
 
+-- ✅ UZUN ANAHTAR (OGDE-896KHD9820HS4 formatı - 12 karakter)
+local function generateKeyCode()
+	local chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	local parts = {}
+	for i = 1, 12 do
+		local idx = math.random(1, #chars)
+		parts[i] = chars:sub(idx, idx)
+	end
+	return table.concat(parts)
+end
+
 local function dbGenerateKey(durationSec)
-	local key = "OGDE-" .. HttpService:GenerateGUID(false):sub(1,8):upper()
+	local key = "OGDE-" .. generateKeyCode()
 	local exp = os.time() + durationSec
 	VALID_KEYS[key] = { exp = exp }
 	dbSaveKey(key, exp)
@@ -170,6 +226,11 @@ local S = {
 	EspMM2 = false, EspDistance = 500, EspItem = true,
 	BhopOn = false, BhopBoost = 50, BhopAuto = true,
 	NoclipOn = false, AntiFlingOn = false,
+	-- ✅ HITBOX (Head + Body ayrı ayrı)
+	HitboxOn = false, HitboxSize = 3,
+	HitboxHead = true, HitboxBody = true,
+	-- ✅ REACH
+	ReachOn = false, ReachValue = 15,
 	SafeMode = false, RiskMeterOn = true, RiskMeterX = 0.99, RiskMeterY = 0.01,
 	FlyOn = false, FlySpeed = 60,
 	SpeedOn = false, SpeedValue = 50, SpinOn = false, SpinSpeed = 720,
@@ -452,6 +513,8 @@ local function calcRisk()
 	if S.AutoFire or S.SilentAutoFire then risk = risk + 10 end
 	if S.AutoClickOn then risk = risk + 5 end
 	if S.BhopOn then risk = risk + 5 end
+	if S.HitboxOn then risk = risk + 20 end
+	if S.ReachOn then risk = risk + 20 end
 	if S.SafeMode then risk = risk * 0.4 end
 	return math.clamp(math.floor(risk), 0, 100)
 end
@@ -1265,7 +1328,7 @@ if isAdmin and adminPage then
 	genTitle.Position = UDim2.fromOffset(12, 4)
 	genTitle.Size = UDim2.new(1, -24, 0, 18)
 	genTitle.BackgroundTransparency = 1
-	genTitle.Text = "Süre + Birim → ÜRET"
+	genTitle.Text = "Süre + Birim → ÜRET (OGDE-XXXXXXXXXXXX)"
 	genTitle.Font = Enum.Font.GothamMedium
 	genTitle.TextSize = 11
 	genTitle.TextColor3 = MUTED
@@ -1319,10 +1382,10 @@ if isAdmin and adminPage then
 	outBox.BackgroundColor3 = OFF
 	outBox.BorderSizePixel = 0
 	outBox.Font = Enum.Font.Code
-	outBox.TextSize = 11
+	outBox.TextSize = 12
 	outBox.TextColor3 = PUMPKIN
 	outBox.Text = ""
-	outBox.PlaceholderText = "Oluşan anahtar"
+	outBox.PlaceholderText = "OGDE-XXXXXXXXXXXX"
 	outBox.ClearTextOnFocus = false
 	outBox.Parent = genRow
 	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
@@ -1426,7 +1489,7 @@ if isAdmin and adminPage then
 				nameLbl.BackgroundTransparency = 1
 				nameLbl.Text = item.key
 				nameLbl.Font = Enum.Font.Code
-				nameLbl.TextSize = 11
+				nameLbl.TextSize = 12
 				nameLbl.TextColor3 = TEXT
 				nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 				nameLbl.Parent = row
@@ -1649,6 +1712,18 @@ local spinSettings = createSettingsContainer()
 toggle(playerPage, "Spin", "SpinOn", nil, spinSettings, "Spin Ayarları")
 slider(spinSettings, "Dönüş Hızı", "SpinSpeed", 90, 3600, 90, "%d")
 
+-- ✅ HITBOX & REACH
+section(playerPage, "🎯 Hitbox & Reach")
+local hitboxSettings = createSettingsContainer()
+toggle(playerPage, "Hitbox Genişlet", "HitboxOn", nil, hitboxSettings, "Hitbox Ayarları")
+slider(hitboxSettings, "Hitbox Boyutu", "HitboxSize", 1, 10, 1, "x%d")
+toggle(hitboxSettings, "🎯 Kafa Hitbox", "HitboxHead")
+toggle(hitboxSettings, "🫀 Gövde Hitbox", "HitboxBody")
+
+local reachSettings = createSettingsContainer()
+toggle(playerPage, "Reach", "ReachOn", nil, reachSettings, "Reach Ayarları")
+slider(reachSettings, "Reach Mesafesi", "ReachValue", 5, 50, 1, "%d")
+
 section(playerPage, "Koruma")
 toggle(playerPage, "Anti Fling", "AntiFlingOn")
 toggle(playerPage, "Noclip", "NoclipOn")
@@ -1809,6 +1884,8 @@ local QUICK_BTNS = {
 	{ key = "SilentTrigger", emoji = "🎯", label = "Silent Trigger" },
 	{ key = "AutoClickOn", emoji = "🖱️", label = "Oto Tıklama" },
 	{ key = "EspMM2", emoji = "🎭", label = "MM2 Modu" },
+	{ key = "HitboxOn", emoji = "📦", label = "Hitbox" },
+	{ key = "ReachOn", emoji = "🦾", label = "Reach" },
 }
 local function positionQuickButtons()
 	local n = 0
@@ -1938,7 +2015,7 @@ toggle(safeModeSettings, "Risk Göstergesi", "RiskMeterOn")
 
 selectTab("Player")
 
--- ============ ORTAK FONKSİYONLAR ============
+-- ============ ORTAK ============
 local function isTeammate(plr)
 	if player.Team ~= nil and plr.Team == player.Team then return true end
 	if not player.Neutral and not plr.Neutral and plr.TeamColor == player.TeamColor then return true end
@@ -2173,9 +2250,7 @@ RunService:BindToRenderStep("OgdeNoRecoil", Enum.RenderPriority.Camera.Value + 2
 	else lastCamRot = nil end
 end)
 
--- ============================================================
--- ESP — ✅ SMOOTH FIX (RenderStepped + Smart Cache)
--- ============================================================
+-- ============ ESP ============
 local espGui = Instance.new("ScreenGui")
 espGui.Name = "OgdeESP_Screen"
 espGui.ResetOnSpawn = false
@@ -2184,7 +2259,7 @@ espGui.DisplayOrder = 998
 espGui.Parent = playerGui
 
 local espObjects = {}
-local espCache = {}  -- [plr] = { lastToolCheck, toolImg }
+local espCache = {}
 
 local function removeEsp(plr)
 	local o = espObjects[plr]
@@ -2228,7 +2303,6 @@ local function createEsp(plr)
 	espCache[plr] = { lastToolCheck = 0, toolImg = nil, lastRole = nil, lastRoleColor = nil }
 end
 
--- ✅ Her frame çalış — pürüzsüz ama optimizasyonlu
 RunService.RenderStepped:Connect(function()
 	if not isAuthed then return end
 	if not S.EspOn then
@@ -2252,12 +2326,9 @@ RunService.RenderStepped:Connect(function()
 				continue
 			end
 			
-			-- Erken menzil/takım kontrolü
 			local dist = (hrp.Position - camPos).Magnitude
 			if dist > maxDist or (S.EspTeam and isTeammate(plr)) then
-				if espObjects[plr] then
-					espObjects[plr].Container.Visible = false
-				end
+				if espObjects[plr] then espObjects[plr].Container.Visible = false end
 				continue
 			end
 			
@@ -2285,7 +2356,6 @@ RunService.RenderStepped:Connect(function()
 			o.Container.Size = UDim2.fromOffset(width, height)
 			o.Container.Visible = true
 			
-			-- MM2 rol — sadece değişince renk güncelle
 			if S.EspMM2 then
 				local role = getMM2Role(plr)
 				if cache.lastRole ~= role then
@@ -2300,7 +2370,6 @@ RunService.RenderStepped:Connect(function()
 				end
 			end
 			
-			-- Tool resmi — 0.3s'de bir kontrol (pürüzsüz ama optimize)
 			if S.EspItem then
 				local now = os.clock()
 				if now - cache.lastToolCheck > 0.3 then
@@ -2331,12 +2400,14 @@ RunService.RenderStepped:Connect(function()
 end)
 Players.PlayerRemoving:Connect(removeEsp)
 
--- ============ HAREKET ============
+-- ============ HAREKET + HITBOX + REACH ============
 local savedSpeed, savedBhopSpeed = nil, nil
 local spinning = false
 local flyBV, flyBG = nil, nil
 local carFlyBV, carFlyBG = nil, nil
 local carSpeedBV = nil
+local hitboxAccum = 0
+local reachLastApply = 0
 
 local function stopFly(hum)
 	if flyBV then flyBV:Destroy() flyBV = nil end
@@ -2371,11 +2442,139 @@ local function stopCarSpeed()
 	if carSpeedBV then carSpeedBV:Destroy() carSpeedBV = nil end
 end
 
+-- ✅ HITBOX - Sadece Head / Body seçili olanlara uygula, görünmez, boyut çarpanlı
+local function getHitboxPartsList(char)
+	local list = {}
+	if S.HitboxHead then
+		local head = char:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then table.insert(list, head) end
+	end
+	if S.HitboxBody then
+		local ut = char:FindFirstChild("UpperTorso")
+		local t = char:FindFirstChild("Torso")
+		local lt = char:FindFirstChild("LowerTorso")
+		if ut and ut:IsA("BasePart") then table.insert(list, ut) end
+		if t and t:IsA("BasePart") then table.insert(list, t) end
+		if lt and lt:IsA("BasePart") then table.insert(list, lt) end
+	end
+	return list
+end
+
+local function applyHitboxToPlayer(plr)
+	if not plr or plr == player then return end
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hum or hum.Health <= 0 then return end
+	local parts = getHitboxPartsList(char)
+	for _, part in ipairs(parts) do
+		if part and part:IsA("BasePart") then
+			if not part:GetAttribute("OgdeOrigSize") then
+				part:SetAttribute("OgdeOrigSize", part.Size)
+				part:SetAttribute("OgdeOrigTransparency", part.Transparency)
+			end
+			local origSize = part:GetAttribute("OgdeOrigSize")
+			if typeof(origSize) == "Vector3" then
+				part.Size = origSize * S.HitboxSize
+				part.Transparency = 1
+			end
+		end
+	end
+end
+
+local function removeHitboxFromPlayer(plr)
+	if not plr or plr == player then return end
+	local char = plr.Character
+	if not char then return end
+	-- TÜM partları geri al
+	local parts = {
+		char:FindFirstChild("Head"),
+		char:FindFirstChild("UpperTorso"),
+		char:FindFirstChild("Torso"),
+		char:FindFirstChild("LowerTorso"),
+	}
+	for _, part in ipairs(parts) do
+		if part and part:IsA("BasePart") then
+			local origSize = part:GetAttribute("OgdeOrigSize")
+			local origTrans = part:GetAttribute("OgdeOrigTransparency")
+			if typeof(origSize) == "Vector3" then part.Size = origSize end
+			if origTrans then part.Transparency = origTrans end
+			part:SetAttribute("OgdeOrigSize", nil)
+			part:SetAttribute("OgdeOrigTransparency", nil)
+		end
+	end
+end
+
+-- ✅ REACH
+local function applyReach(char)
+	if not char then return end
+	for _, tool in ipairs(char:GetChildren()) do
+		if tool:IsA("Tool") then
+			local handle = tool:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				if not handle:GetAttribute("OgdeOrigSize") then
+					handle:SetAttribute("OgdeOrigSize", handle.Size)
+					handle:SetAttribute("OgdeOrigTransparency", handle.Transparency)
+					handle:SetAttribute("OgdeOrigCanCollide", handle.CanCollide)
+				end
+				local orig = handle:GetAttribute("OgdeOrigSize")
+				if typeof(orig) == "Vector3" then
+					handle.Size = orig + Vector3.new(0, 0, S.ReachValue / 10)
+					handle.Transparency = 1
+					handle.CanCollide = false
+				end
+			end
+		end
+	end
+end
+
+local function removeReach(char)
+	if not char then return end
+	for _, tool in ipairs(char:GetChildren()) do
+		if tool:IsA("Tool") then
+			local handle = tool:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then
+				local orig = handle:GetAttribute("OgdeOrigSize")
+				if typeof(orig) == "Vector3" then handle.Size = orig end
+				local origTrans = handle:GetAttribute("OgdeOrigTransparency")
+				if origTrans then handle.Transparency = origTrans end
+				local origCC = handle:GetAttribute("OgdeOrigCanCollide")
+				if origCC ~= nil then handle.CanCollide = origCC end
+				handle:SetAttribute("OgdeOrigSize", nil)
+				handle:SetAttribute("OgdeOrigTransparency", nil)
+				handle:SetAttribute("OgdeOrigCanCollide", nil)
+			end
+		end
+	end
+end
+
 RunService.Heartbeat:Connect(function(dt)
 	if not isAuthed then return end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
+	
+	-- Hitbox — 0.15s throttle
+	hitboxAccum = hitboxAccum + dt
+	if hitboxAccum >= 0.15 then
+		hitboxAccum = 0
+		if S.HitboxOn then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player then pcall(applyHitboxToPlayer, plr) end
+			end
+		else
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= player then pcall(removeHitboxFromPlayer, plr) end
+			end
+		end
+	end
+	
+	-- Reach — 0.2s throttle
+	if os.clock() - reachLastApply > 0.2 and char then
+		reachLastApply = os.clock()
+		if S.ReachOn then pcall(applyReach, char)
+		else pcall(removeReach, char) end
+	end
+	
 	if not hum or not root or hum.Health <= 0 then
 		flyBV, flyBG = nil, nil
 		stopCarFly() stopCarSpeed()
@@ -2635,6 +2834,7 @@ task.spawn(function()
 	end
 end)
 
+-- ============ AUTH ============
 function showAuthUI(onSuccess)
 	local g = Instance.new("ScreenGui")
 	g.Name = "OgdeAuth"
@@ -2650,7 +2850,7 @@ function showAuthUI(onSuccess)
 	local p = Instance.new("Frame")
 	p.AnchorPoint = Vector2.new(0.5, 0.5)
 	p.Position = UDim2.fromScale(0.5, 0.5)
-	p.Size = UDim2.fromOffset(380, 300)
+	p.Size = UDim2.fromOffset(400, 320)
 	p.BackgroundColor3 = PANEL
 	p.BorderSizePixel = 0
 	p.Parent = g
@@ -2664,13 +2864,13 @@ function showAuthUI(onSuccess)
 	local sub = Instance.new("TextLabel")
 	sub.Position = UDim2.fromOffset(0, 70)
 	sub.Size = UDim2.new(1, 0, 0, 20)
-	sub.BackgroundTransparency = 1; sub.Text = "Anahtarını gir"
+	sub.BackgroundTransparency = 1; sub.Text = "Anahtarını gir (OGDE-XXXXXXXXXXXX)"
 	sub.Font = Enum.Font.GothamMedium; sub.TextSize = 13; sub.TextColor3 = MUTED; sub.Parent = p
 	local box = Instance.new("TextBox")
 	box.Position = UDim2.fromOffset(30, 110); box.Size = UDim2.new(1, -60, 0, 42)
 	box.BackgroundColor3 = OFF; box.BorderSizePixel = 0
-	box.Font = Enum.Font.GothamMedium; box.TextSize = 14; box.TextColor3 = TEXT
-	box.PlaceholderText = "OGDE-XXXXXXXX"; box.Text = ""; box.ClearTextOnFocus = false
+	box.Font = Enum.Font.Code; box.TextSize = 14; box.TextColor3 = TEXT
+	box.PlaceholderText = "OGDE-XXXXXXXXXXXX"; box.Text = ""; box.ClearTextOnFocus = false
 	box.Parent = p
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
 	local err = Instance.new("TextLabel")
@@ -2684,12 +2884,16 @@ function showAuthUI(onSuccess)
 	btn.Font = Enum.Font.GothamBold; btn.TextSize = 15; btn.TextColor3 = BLACK
 	btn.Parent = p
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	local info = Instance.new("TextLabel")
+	info.Position = UDim2.fromOffset(0, 246); info.Size = UDim2.new(1, 0, 0, 20)
+	info.BackgroundTransparency = 1; info.Text = "💾 Anahtar cihazına kaydedilecek"
+	info.Font = Enum.Font.GothamMedium; info.TextSize = 11; info.TextColor3 = MUTED; info.Parent = p
 	local disc = Instance.new("TextLabel")
-	disc.Position = UDim2.fromOffset(0, 246); disc.Size = UDim2.new(1, 0, 0, 20)
+	disc.Position = UDim2.fromOffset(0, 270); disc.Size = UDim2.new(1, 0, 0, 20)
 	disc.BackgroundTransparency = 1; disc.Text = "Discord: ogde"
 	disc.Font = Enum.Font.GothamMedium; disc.TextSize = 11; disc.TextColor3 = MUTED; disc.Parent = p
 	btn.Activated:Connect(function()
-		local key = (box.Text or ""):gsub("%s+", "")
+		local key = (box.Text or ""):gsub("%s+", ""):upper()
 		if key == "" then err.Text = "Anahtar boş"; return end
 		btn.Text = "Yükleniyor..."
 		dbLoadKeys()
@@ -2699,17 +2903,38 @@ function showAuthUI(onSuccess)
 		isAuthed = true
 		currentKey = key
 		keyExp = VALID_KEYS[key].exp or 0
+		-- ✅ Diske kaydet
+		saveKeyToDisk(key, keyExp)
 		task.spawn(trackUsage)
 		g:Destroy()
 		onSuccess()
 	end)
 end
 
+-- ✅ Kalıcı anahtar kontrolü
 if isAdmin then
 	task.spawn(function() dbLoadKeys() end)
 else
 	task.spawn(function() 
 		dbLoadKeys()
+		-- Önce disk'ten yükle
+		local saved = loadKeyFromDisk()
+		if saved and saved.key and saved.exp then
+			if saved.exp > os.time() then
+				-- Hala geçerli mi kontrol et
+				local ok = dbValidateKey(saved.key)
+				if ok then
+					isAuthed = true
+					currentKey = saved.key
+					keyExp = saved.exp
+					task.spawn(trackUsage)
+					return
+				end
+			end
+			-- Geçersiz → sil
+			clearKeyFromDisk()
+		end
+		-- Kayıt yok veya geçersiz → auth ekranı
 		task.wait(0.3)
 		showAuthUI(function() end) 
 	end)
@@ -2728,7 +2953,11 @@ _G.OgdeCleanup = function()
 	pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
 	pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
 	pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player then pcall(removeHitboxFromPlayer, plr) end
+	end
 	local char = player.Character
+	if char then pcall(removeReach, char) end
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
 		if savedSpeed then hum.WalkSpeed = savedSpeed end
@@ -2756,4 +2985,4 @@ _G.OgdeCleanup = function()
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
-print("[Ogde] ✅ ESP Smooth Fix aktif (her frame, smart cache)")
+print("[Ogde] ✅ Hitbox Head/Body + Uzun Anahtar + Kalıcı Anahtar hazır!") bu Roblox script Hitbox yukardaki fotoğraf gibi olsun ayarlayabilelim rengini saydamlığını da
