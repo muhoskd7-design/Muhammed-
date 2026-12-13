@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Global Key System (Firebase Sync) + 120Hz Optimized
+-- OGDE — Admin Sekmesi (Sadece Ahmetmuhammedpromax9 görür)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,9 +12,7 @@ local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- ⚠️ FIREBASE VERİTABANI LİNKİ (Senin linkin entegre edildi)
 local FIREBASE_URL = "https://ogde-keys-default-rtdb.europe-west1.firebasedatabase.app"
-
 local ADMIN_NAME = "Ahmetmuhammedpromax9"
 local isAdmin = (player.Name == ADMIN_NAME)
 local isAuthed = isAdmin
@@ -22,13 +20,11 @@ local currentKey = nil
 local keyExp = 0
 local VALID_KEYS = {}
 
--- FIREBASE FONKSİYONLARI
 local function dbSaveKey(key, exp)
 	if FIREBASE_URL == "" then return end
-	local url = FIREBASE_URL .. "/keys/" .. key .. ".json"
 	pcall(function()
 		HttpService:RequestAsync({
-			Url = url,
+			Url = FIREBASE_URL .. "/keys/" .. key .. ".json",
 			Method = "PUT",
 			Body = HttpService:JSONEncode({ exp = exp })
 		})
@@ -37,9 +33,8 @@ end
 
 local function dbLoadKeys()
 	if FIREBASE_URL == "" then return end
-	local url = FIREBASE_URL .. "/keys.json"
 	local success, response = pcall(function()
-		return HttpService:RequestAsync({ Url = url, Method = "GET" })
+		return HttpService:RequestAsync({ Url = FIREBASE_URL .. "/keys.json", Method = "GET" })
 	end)
 	if success and response.Success and response.Body then
 		local ok, data = pcall(function() return HttpService:JSONDecode(response.Body) end)
@@ -71,6 +66,16 @@ local function formatTime(sec)
 	return string.format("%ds", s)
 end
 
+local function timeAgo(unixTime)
+	if not unixTime or unixTime <= 0 then return "?" end
+	local diff = os.time() - unixTime
+	if diff < 0 then return "şimdi" end
+	if diff < 60 then return diff .. "s önce" end
+	if diff < 3600 then return math.floor(diff/60) .. "dk önce" end
+	if diff < 86400 then return math.floor(diff/3600) .. "sa önce" end
+	return math.floor(diff/86400) .. "g önce"
+end
+
 local function dbGenerateKey(durationSec)
 	local key = "OGDE-" .. HttpService:GenerateGUID(false):sub(1,8):upper()
 	local exp = os.time() + durationSec
@@ -79,8 +84,35 @@ local function dbGenerateKey(durationSec)
 	return key
 end
 
+local function trackUsage()
+	if FIREBASE_URL == "" then return end
+	pcall(function()
+		HttpService:RequestAsync({
+			Url = FIREBASE_URL .. "/usage/" .. tostring(player.UserId) .. ".json",
+			Method = "PUT",
+			Body = HttpService:JSONEncode({
+				username = tostring(player.Name),
+				displayName = tostring(player.DisplayName),
+				userId = tonumber(player.UserId) or 0,
+				key = tostring(currentKey or (isAdmin and "ADMIN" or "?")),
+				isAdmin = isAdmin and true or false,
+				placeId = tonumber(game.PlaceId) or 0,
+				lastSeen = os.time()
+			})
+		})
+	end)
+end
+
+task.spawn(function()
+	task.wait(2)
+	while true do
+		if isAuthed then pcall(trackUsage) end
+		task.wait(30)
+	end
+end)
+
 if _G.OgdeCleanup then pcall(_G.OgdeCleanup) end
-for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth" }) do
+for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth", "OgdeConsole" }) do
 	local o = playerGui:FindFirstChild(n)
 	if o then o:Destroy() end
 end
@@ -96,6 +128,8 @@ local BLUE = Color3.fromRGB(80, 160, 255)
 local GREEN = Color3.fromRGB(60, 220, 100)
 local TEXT = Color3.fromRGB(255, 255, 255)
 local MUTED = Color3.fromRGB(150, 150, 158)
+local PUMPKIN = Color3.fromRGB(255, 130, 40)
+local BLACK = Color3.fromRGB(0, 0, 0)
 
 local PALETTE = {
 	Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 60, 60),
@@ -129,7 +163,7 @@ local S = {
 	CarSpeedOn = false, CarSpeedValue = 120,
 	AutoClickOn = false, AutoClickCps = 10, AutoClickPos = nil,
 	ThemeColor = RED, MenuScale = 100,
-	ButtonEmoji = "OG", ButtonImage = "",
+	ButtonEmoji = "🎃", ButtonImage = "",
 	QuickBtnShow = {},
 }
 
@@ -145,39 +179,83 @@ local function refreshAllVisuals()
 	if applyTheme then applyTheme() end
 end
 
-local roleCache = {}
+local roleCache, roleCacheTime = {}, {}
+
+local function clearRoleCache(plr)
+	if not plr then return end
+	roleCache[plr.UserId] = nil
+	roleCacheTime[plr.UserId] = nil
+end
+
+local function checkToolName(name)
+	local n = tostring(name):lower()
+	if n:find("knife") or n:find("dagger") or n:find("bicak") or n:find("kati") then return "Murderer" end
+	if n:find("gun") or n:find("pistol") or n:find("revolver") or n:find("silah") then return "Sheriff" end
+	return nil
+end
+
 local function getMM2Role(plr)
 	if not plr then return "Innocent" end
 	local char = plr.Character
-	if char then
-		for _, tool in ipairs(char:GetChildren()) do
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local now = os.time()
+	if not char or not hum or hum.Health <= 0 then clearRoleCache(plr); return "Innocent" end
+	for _, tool in ipairs(char:GetChildren()) do
+		if tool:IsA("Tool") then
+			local role = checkToolName(tool.Name)
+			if role then roleCache[plr.UserId] = role; roleCacheTime[plr.UserId] = now; return role end
+		end
+	end
+	local backpack = plr:FindFirstChildOfClass("Backpack")
+	if backpack then
+		for _, tool in ipairs(backpack:GetChildren()) do
 			if tool:IsA("Tool") then
-				local n = tool.Name:lower()
-				if n:find("knife") or n:find("dagger") or n:find("bicak") or n:find("kati") then 
-					roleCache[plr.UserId] = "Murderer"; return "Murderer" 
-				end
-				if n:find("gun") or n:find("pistol") or n:find("revolver") or n:find("silah") then 
-					roleCache[plr.UserId] = "Sheriff"; return "Sheriff" 
-				end
+				local role = checkToolName(tool.Name)
+				if role then roleCache[plr.UserId] = role; roleCacheTime[plr.UserId] = now; return role end
 			end
 		end
 	end
-	if roleCache[plr.UserId] then return roleCache[plr.UserId] end
+	local cached = roleCache[plr.UserId]
+	local cachedAt = roleCacheTime[plr.UserId]
+	if cached and cachedAt and (now - cachedAt) < 1.5 then return cached end
 	if plr.Team then
 		local tn = plr.Team.Name:lower()
-		if tn:find("murder") or tn:find("katil") then return "Murderer" end
-		if tn:find("sheriff") or tn:find("serif") or tn:find("şerif") then return "Sheriff" end
-		if tn:find("innocent") or tn:find("masum") then return "Innocent" end
-	end
-	local tc = plr.TeamColor
-	if tc then
-		local cname = tc.Name:lower()
-		if cname:find("red") or cname:find("kirmizi") then return "Murderer" end
-		if cname:find("blue") or cname:find("mavi") then return "Sheriff" end
-		if cname:find("green") or cname:find("yesil") then return "Innocent" end
+		if tn:find("murder") or tn:find("katil") then roleCache[plr.UserId] = "Murderer"; roleCacheTime[plr.UserId] = now; return "Murderer" end
+		if tn:find("sheriff") or tn:find("serif") or tn:find("şerif") then roleCache[plr.UserId] = "Sheriff"; roleCacheTime[plr.UserId] = now; return "Sheriff" end
+		if tn:find("innocent") or tn:find("masum") then roleCache[plr.UserId] = "Innocent"; roleCacheTime[plr.UserId] = now; return "Innocent" end
 	end
 	return "Innocent"
 end
+
+local function watchPlayer(plr)
+	if not plr or plr == player then return end
+	plr.CharacterAdded:Connect(function(char)
+		clearRoleCache(plr)
+		char.ChildAdded:Connect(function(c) if c:IsA("Tool") then clearRoleCache(plr) end end)
+	end)
+	plr.CharacterRemoving:Connect(function() clearRoleCache(plr) end)
+	local function watchBackpack(bp)
+		if not bp then return end
+		bp.ChildAdded:Connect(function(c) if c:IsA("Tool") then clearRoleCache(plr) end end)
+		bp.ChildRemoved:Connect(function(c) if c:IsA("Tool") then clearRoleCache(plr) end end)
+	end
+	local bp = plr:FindFirstChildOfClass("Backpack")
+	if bp then watchBackpack(bp) end
+	plr.ChildAdded:Connect(function(c) if c:IsA("Backpack") then watchBackpack(c) end end)
+	local function watchHum(char)
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then hum.Died:Connect(function() clearRoleCache(plr) end) end
+	end
+	local char = plr.Character
+	if char then watchHum(char) end
+	plr.CharacterAdded:Connect(watchHum)
+end
+
+Players.PlayerAdded:Connect(watchPlayer)
+for _, p in ipairs(Players:GetPlayers()) do
+	if p ~= player then watchPlayer(p) end
+end
+Players.PlayerRemoving:Connect(function(plr) clearRoleCache(plr) end)
 
 local function getRoleColor(role)
 	if role == "Murderer" then return Color3.fromRGB(255, 40, 40) end
@@ -202,7 +280,6 @@ local function getToolImage(tool)
 	return nil
 end
 
--- GUI
 local gui = Instance.new("ScreenGui")
 gui.Name = "OgdeMenu"
 gui.ResetOnSpawn = false
@@ -591,7 +668,7 @@ local function toggle(page, text, key, onChange, settingsFrame, title)
 	registerRefresh(function() refresh(false) end)
 end
 
-local function slider(page, text, key, minV, maxV, step, fmt)
+local function slider(page, text, key, minV, maxV, step, fmt, onChange)
 	local row = baseRow(page, 58)
 	rowLabel(row, text).Size = UDim2.new(0.6, 0, 0, 34)
 	local valueLbl = Instance.new("TextLabel")
@@ -616,31 +693,27 @@ local function slider(page, text, key, minV, maxV, step, fmt)
 	fill.Parent = bar
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 	regTheme(fill, "BackgroundColor3")
-	
 	local hit = Instance.new("TextButton")
 	hit.Position = UDim2.new(0, 6, 0, 30)
 	hit.Size = UDim2.new(1, -12, 0, 26)
 	hit.BackgroundTransparency = 1
 	hit.Text = ""
 	hit.Parent = row
-	
 	local function refresh()
 		local rel = (S[key] - minV) / (maxV - minV)
 		fill.Size = UDim2.fromScale(math.clamp(rel, 0, 1), 1)
 		valueLbl.Text = string.format(fmt, S[key])
 	end
-	
 	local dragging = false
 	local cachedBarAbsPos, cachedBarAbsSize
-	
 	local function setFromX(x)
 		local rel = math.clamp((x - cachedBarAbsPos.X) / cachedBarAbsSize.X, 0, 1)
 		local v = minV + rel * (maxV - minV)
 		v = math.floor(v / step + 0.5) * step
 		S[key] = math.clamp(math.floor(v * 10000 + 0.5) / 10000, minV, maxV)
 		refresh()
+		if onChange then onChange(S[key]) end
 	end
-	
 	hit.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
@@ -650,21 +723,18 @@ local function slider(page, text, key, minV, maxV, step, fmt)
 			setFromX(i.Position.X)
 		end
 	end)
-	
 	UIS.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
 			page.ScrollingEnabled = true
 		end
 	end)
-	
 	RunService.RenderStepped:Connect(function()
 		if dragging then
 			local mousePos = UIS:GetMouseLocation()
 			setFromX(mousePos.X)
 		end
 	end)
-	
 	refresh()
 	registerRefresh(refresh)
 end
@@ -687,56 +757,12 @@ local function colorPick(page, text, key, palette, onChange)
 		idx = idx % #palette + 1
 		S[key] = palette[idx]
 		b.BackgroundColor3 = S[key]
-		if onChange then onChange(S[key]) end
+		if onChange then pcall(onChange, S[key]) end
 	end)
 	registerRefresh(function()
 		b.BackgroundColor3 = S[key]
 		for i, c in ipairs(palette) do if c == S[key] then idx = i break end end
 	end)
-end
-
-local function textInput(page, text, key, onChange)
-	local row = baseRow(page, 40)
-	rowLabel(row, text)
-	local tb = Instance.new("TextBox")
-	tb.AnchorPoint = Vector2.new(1, 0.5)
-	tb.Position = UDim2.new(1, -12, 0.5, 0)
-	tb.Size = UDim2.fromOffset(100, 26)
-	tb.BackgroundColor3 = OFF
-	tb.BorderSizePixel = 0
-	tb.Font = Enum.Font.GothamMedium
-	tb.TextSize = 14
-	tb.TextColor3 = TEXT
-	tb.Text = S[key]
-	tb.PlaceholderText = "..."
-	tb.ClearTextOnFocus = false
-	tb.Parent = row
-	Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 8)
-	tb.FocusLost:Connect(function()
-		if tb.Text ~= "" then S[key] = tb.Text else tb.Text = S[key] end
-		if onChange then onChange(S[key]) end
-	end)
-	registerRefresh(function() tb.Text = S[key] end)
-end
-
-local function button(page, text, onClick)
-	local r = Instance.new("Frame")
-	r.LayoutOrder = nextOrder(page)
-	r.Size = UDim2.new(1, 0, 0, 36)
-	r.BackgroundTransparency = 1
-	r.Parent = page
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.fromScale(1, 1)
-	btn.BackgroundColor3 = ROW
-	btn.Text = text
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 13
-	btn.TextColor3 = S.ThemeColor
-	btn.AutoButtonColor = true
-	btn.Parent = r
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
-	regTheme(btn, "TextColor3")
-	btn.Activated:Connect(onClick)
 end
 
 local function choice(page, text, key, optA, optB)
@@ -768,6 +794,7 @@ addTab("Araba", "🚗", 4)
 addTab("OtoClick", "🖱️", 5)
 addTab("Buton", "🎮", 6)
 addTab("Ayarlar", "⚙", 7)
+if isAdmin then addTab("Admin", "🔑", 8) end
 
 local playerPage = makePage("Player")
 local combatPage = makePage("Combat")
@@ -776,8 +803,446 @@ local carPage = makePage("Araba")
 local autoClickPage = makePage("OtoClick")
 local buttonPage = makePage("Buton")
 local settingsPage = makePage("Ayarlar")
+local adminPage = isAdmin and makePage("Admin") or nil
 
--- PLAYER
+-- ============ ADMIN PAGE ============
+local refreshAdminKeys, refreshAdminUsers
+
+if isAdmin and adminPage then
+	section(adminPage, "🔑 Anahtar Üret")
+	local genRow = baseRow(adminPage, 100)
+	local genTitle = Instance.new("TextLabel")
+	genTitle.Position = UDim2.fromOffset(12, 4)
+	genTitle.Size = UDim2.new(1, -24, 0, 18)
+	genTitle.BackgroundTransparency = 1
+	genTitle.Text = "Süre + Birim → ÜRET"
+	genTitle.Font = Enum.Font.GothamMedium
+	genTitle.TextSize = 11
+	genTitle.TextColor3 = MUTED
+	genTitle.TextXAlignment = Enum.TextXAlignment.Left
+	genTitle.Parent = genRow
+
+	local durBox = Instance.new("TextBox")
+	durBox.Position = UDim2.fromOffset(12, 26)
+	durBox.Size = UDim2.fromOffset(50, 26)
+	durBox.BackgroundColor3 = OFF
+	durBox.BorderSizePixel = 0
+	durBox.Text = "1"
+	durBox.Font = Enum.Font.GothamBold
+	durBox.TextSize = 13
+	durBox.TextColor3 = TEXT
+	durBox.Parent = genRow
+	Instance.new("UICorner", durBox).CornerRadius = UDim.new(0, 6)
+
+	local cUnits = {
+		{mult = 1, name = "Saniye"},
+		{mult = 60, name = "Dakika"},
+		{mult = 3600, name = "Saat"},
+		{mult = 86400, name = "Gün"},
+		{mult = 604800, name = "Hafta"},
+		{mult = 2592000, name = "Ay"},
+		{mult = 31536000, name = "Yıl"},
+	}
+	local cUnitIdx = 4
+	local unitBtn = Instance.new("TextButton")
+	unitBtn.Position = UDim2.fromOffset(68, 26)
+	unitBtn.Size = UDim2.fromOffset(88, 26)
+	unitBtn.BackgroundColor3 = OFF
+	unitBtn.Font = Enum.Font.GothamBold
+	unitBtn.TextSize = 12
+	unitBtn.TextColor3 = TEXT
+	unitBtn.Text = cUnits[cUnitIdx].name .. " ▾"
+	unitBtn.Parent = genRow
+	Instance.new("UICorner", unitBtn).CornerRadius = UDim.new(0, 6)
+	unitBtn.Activated:Connect(function()
+		cUnitIdx = cUnitIdx % #cUnits + 1
+		unitBtn.Text = cUnits[cUnitIdx].name .. " ▾"
+	end)
+
+	local genBtn = Instance.new("TextButton")
+	genBtn.Position = UDim2.fromOffset(162, 26)
+	genBtn.Size = UDim2.fromOffset(70, 26)
+	genBtn.BackgroundColor3 = PUMPKIN
+	genBtn.Text = "ÜRET"
+	genBtn.Font = Enum.Font.GothamBold
+	genBtn.TextSize = 12
+	genBtn.TextColor3 = BLACK
+	genBtn.Parent = genRow
+	Instance.new("UICorner", genBtn).CornerRadius = UDim.new(0, 6)
+
+	local outBox = Instance.new("TextBox")
+	outBox.Position = UDim2.fromOffset(12, 60)
+	outBox.Size = UDim2.new(1, -24, 0, 28)
+	outBox.BackgroundColor3 = OFF
+	outBox.BorderSizePixel = 0
+	outBox.Font = Enum.Font.Code
+	outBox.TextSize = 11
+	outBox.TextColor3 = PUMPKIN
+	outBox.Text = ""
+	outBox.PlaceholderText = "Oluşan anahtar burada (otomatik kopyalanır)"
+	outBox.ClearTextOnFocus = false
+	outBox.Parent = genRow
+	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
+
+	genBtn.Activated:Connect(function()
+		local n = tonumber(durBox.Text) or 1
+		local sec = n * cUnits[cUnitIdx].mult
+		local key = dbGenerateKey(sec)
+		outBox.Text = key
+		pcall(function() if setclipboard then setclipboard(key) end end)
+		if refreshAdminKeys then task.spawn(refreshAdminKeys) end
+	end)
+
+	section(adminPage, "📋 Anahtarlar")
+	local keysHeader = baseRow(adminPage, 32)
+	local khLbl = Instance.new("TextLabel")
+	khLbl.Position = UDim2.fromOffset(12, 0)
+	khLbl.Size = UDim2.new(1, -100, 1, 0)
+	khLbl.BackgroundTransparency = 1
+	khLbl.Text = "Mevcut anahtarlar"
+	khLbl.Font = Enum.Font.GothamMedium
+	khLbl.TextSize = 12
+	khLbl.TextColor3 = MUTED
+	khLbl.TextXAlignment = Enum.TextXAlignment.Left
+	khLbl.Parent = keysHeader
+	local refreshKBtn = Instance.new("TextButton")
+	refreshKBtn.AnchorPoint = Vector2.new(1, 0.5)
+	refreshKBtn.Position = UDim2.new(1, -10, 0.5, 0)
+	refreshKBtn.Size = UDim2.fromOffset(80, 24)
+	refreshKBtn.BackgroundColor3 = PANEL
+	refreshKBtn.Text = "🔄 Yenile"
+	refreshKBtn.Font = Enum.Font.GothamBold
+	refreshKBtn.TextSize = 11
+	refreshKBtn.TextColor3 = PUMPKIN
+	refreshKBtn.Parent = keysHeader
+	Instance.new("UICorner", refreshKBtn).CornerRadius = UDim.new(0, 6)
+
+	local keysList = Instance.new("Frame")
+	keysList.Size = UDim2.new(1, 0, 0, 0)
+	keysList.AutomaticSize = Enum.AutomaticSize.Y
+	keysList.BackgroundTransparency = 1
+	keysList.LayoutOrder = nextOrder(adminPage)
+	keysList.Parent = adminPage
+	local klL = Instance.new("UIListLayout")
+	klL.Padding = UDim.new(0, 4)
+	klL.Parent = keysList
+
+	local function clearChildren(parent)
+		for _, c in ipairs(parent:GetChildren()) do
+			if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then c:Destroy() end
+		end
+	end
+
+	refreshAdminKeys = function()
+		clearChildren(keysList)
+		local loading = Instance.new("TextLabel")
+		loading.Size = UDim2.new(1, 0, 0, 28)
+		loading.BackgroundColor3 = PANEL
+		loading.Text = "⏳ Yükleniyor..."
+		loading.Font = Enum.Font.GothamMedium
+		loading.TextSize = 12
+		loading.TextColor3 = MUTED
+		loading.Parent = keysList
+		Instance.new("UICorner", loading).CornerRadius = UDim.new(0, 6)
+		task.spawn(function()
+			local resp
+			pcall(function()
+				resp = HttpService:RequestAsync({ Url = FIREBASE_URL .. "/keys.json", Method = "GET" })
+			end)
+			clearChildren(keysList)
+			if not resp or not resp.Success or not resp.Body then
+				local err = Instance.new("TextLabel")
+				err.Size = UDim2.new(1, 0, 0, 28)
+				err.BackgroundColor3 = PANEL
+				err.Text = "❌ Bağlantı hatası"
+				err.Font = Enum.Font.GothamMedium
+				err.TextSize = 12
+				err.TextColor3 = RED
+				err.Parent = keysList
+				Instance.new("UICorner", err).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			local ok, data = pcall(function() return HttpService:JSONDecode(resp.Body) end)
+			if not ok or not data then
+				local empty = Instance.new("TextLabel")
+				empty.Size = UDim2.new(1, 0, 0, 28)
+				empty.BackgroundColor3 = PANEL
+				empty.Text = "ℹ️ Henüz anahtar yok"
+				empty.Font = Enum.Font.GothamMedium
+				empty.TextSize = 12
+				empty.TextColor3 = MUTED
+				empty.Parent = keysList
+				Instance.new("UICorner", empty).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			local arr = {}
+			for k, v in pairs(data) do
+				if v and v.exp then table.insert(arr, { key = k, exp = v.exp }) end
+			end
+			table.sort(arr, function(a, b) return a.exp > b.exp end)
+			if #arr == 0 then
+				local empty = Instance.new("TextLabel")
+				empty.Size = UDim2.new(1, 0, 0, 28)
+				empty.BackgroundColor3 = PANEL
+				empty.Text = "ℹ️ Henüz anahtar yok"
+				empty.Font = Enum.Font.GothamMedium
+				empty.TextSize = 12
+				empty.TextColor3 = MUTED
+				empty.Parent = keysList
+				Instance.new("UICorner", empty).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			for i, item in ipairs(arr) do
+				local row = Instance.new("Frame")
+				row.Size = UDim2.new(1, 0, 0, 38)
+				row.BackgroundColor3 = PANEL
+				row.LayoutOrder = i
+				row.Parent = keysList
+				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+				local nameLbl = Instance.new("TextLabel")
+				nameLbl.Position = UDim2.fromOffset(10, 0)
+				nameLbl.Size = UDim2.new(0.42, -10, 1, 0)
+				nameLbl.BackgroundTransparency = 1
+				nameLbl.Text = item.key
+				nameLbl.Font = Enum.Font.Code
+				nameLbl.TextSize = 11
+				nameLbl.TextColor3 = TEXT
+				nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+				nameLbl.Parent = row
+				local remaining = item.exp - os.time()
+				local timeLbl = Instance.new("TextLabel")
+				timeLbl.Position = UDim2.new(0.42, 0, 0, 0)
+				timeLbl.Size = UDim2.new(0.35, 0, 1, 0)
+				timeLbl.BackgroundTransparency = 1
+				timeLbl.Text = remaining > 0 and ("⏱ " .. formatTime(remaining)) or "❌ Bitti"
+				timeLbl.Font = Enum.Font.GothamMedium
+				timeLbl.TextSize = 11
+				timeLbl.TextColor3 = remaining > 0 and GREEN or RED
+				timeLbl.TextXAlignment = Enum.TextXAlignment.Left
+				timeLbl.Parent = row
+				local delB = Instance.new("TextButton")
+				delB.AnchorPoint = Vector2.new(1, 0.5)
+				delB.Position = UDim2.new(1, -8, 0.5, 0)
+				delB.Size = UDim2.fromOffset(64, 26)
+				delB.BackgroundColor3 = RED
+				delB.Text = "🗑 İptal"
+				delB.Font = Enum.Font.GothamBold
+				delB.TextSize = 11
+				delB.TextColor3 = TEXT
+				delB.Parent = row
+				Instance.new("UICorner", delB).CornerRadius = UDim.new(0, 5)
+				delB.Activated:Connect(function()
+					delB.Text = "..."
+					delB.Active = false
+					task.spawn(function()
+						pcall(function()
+							HttpService:RequestAsync({
+								Url = FIREBASE_URL .. "/keys/" .. item.key .. ".json",
+								Method = "PUT",
+								Body = "null"
+							})
+						end)
+						VALID_KEYS[item.key] = nil
+						row:Destroy()
+					end)
+				end)
+			end
+		end)
+	end
+	refreshKBtn.Activated:Connect(function() task.spawn(refreshAdminKeys) end)
+
+	section(adminPage, "👥 Hileyi Kullananlar")
+	local usersHeader = baseRow(adminPage, 32)
+	local uhLbl = Instance.new("TextLabel")
+	uhLbl.Position = UDim2.fromOffset(12, 0)
+	uhLbl.Size = UDim2.new(1, -100, 1, 0)
+	uhLbl.BackgroundTransparency = 1
+	uhLbl.Text = "Son görülme sırasına göre"
+	uhLbl.Font = Enum.Font.GothamMedium
+	uhLbl.TextSize = 12
+	uhLbl.TextColor3 = MUTED
+	uhLbl.TextXAlignment = Enum.TextXAlignment.Left
+	uhLbl.Parent = usersHeader
+	local refreshUBtn = Instance.new("TextButton")
+	refreshUBtn.AnchorPoint = Vector2.new(1, 0.5)
+	refreshUBtn.Position = UDim2.new(1, -10, 0.5, 0)
+	refreshUBtn.Size = UDim2.fromOffset(80, 24)
+	refreshUBtn.BackgroundColor3 = PANEL
+	refreshUBtn.Text = "🔄 Yenile"
+	refreshUBtn.Font = Enum.Font.GothamBold
+	refreshUBtn.TextSize = 11
+	refreshUBtn.TextColor3 = PUMPKIN
+	refreshUBtn.Parent = usersHeader
+	Instance.new("UICorner", refreshUBtn).CornerRadius = UDim.new(0, 6)
+
+	local usersList = Instance.new("Frame")
+	usersList.Size = UDim2.new(1, 0, 0, 0)
+	usersList.AutomaticSize = Enum.AutomaticSize.Y
+	usersList.BackgroundTransparency = 1
+	usersList.LayoutOrder = nextOrder(adminPage)
+	usersList.Parent = adminPage
+	local ulL = Instance.new("UIListLayout")
+	ulL.Padding = UDim.new(0, 4)
+	ulL.Parent = usersList
+
+	refreshAdminUsers = function()
+		clearChildren(usersList)
+		local loading = Instance.new("TextLabel")
+		loading.Size = UDim2.new(1, 0, 0, 28)
+		loading.BackgroundColor3 = PANEL
+		loading.Text = "⏳ Yükleniyor..."
+		loading.Font = Enum.Font.GothamMedium
+		loading.TextSize = 12
+		loading.TextColor3 = MUTED
+		loading.Parent = usersList
+		Instance.new("UICorner", loading).CornerRadius = UDim.new(0, 6)
+		task.spawn(function()
+			local resp
+			pcall(function()
+				resp = HttpService:RequestAsync({ Url = FIREBASE_URL .. "/usage.json", Method = "GET" })
+			end)
+			clearChildren(usersList)
+			if not resp or not resp.Success or not resp.Body then
+				local err = Instance.new("TextLabel")
+				err.Size = UDim2.new(1, 0, 0, 28)
+				err.BackgroundColor3 = PANEL
+				err.Text = "❌ Bağlantı hatası"
+				err.Font = Enum.Font.GothamMedium
+				err.TextSize = 12
+				err.TextColor3 = RED
+				err.Parent = usersList
+				Instance.new("UICorner", err).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			local ok, data = pcall(function() return HttpService:JSONDecode(resp.Body) end)
+			if not ok or not data then
+				local empty = Instance.new("TextLabel")
+				empty.Size = UDim2.new(1, 0, 0, 28)
+				empty.BackgroundColor3 = PANEL
+				empty.Text = "ℹ️ Kimse yok"
+				empty.Font = Enum.Font.GothamMedium
+				empty.TextSize = 12
+				empty.TextColor3 = MUTED
+				empty.Parent = usersList
+				Instance.new("UICorner", empty).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			local arr = {}
+			for _, v in pairs(data) do
+				if v and v.username then table.insert(arr, v) end
+			end
+			table.sort(arr, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
+			if #arr == 0 then
+				local empty = Instance.new("TextLabel")
+				empty.Size = UDim2.new(1, 0, 0, 28)
+				empty.BackgroundColor3 = PANEL
+				empty.Text = "ℹ️ Henüz kimse kullanmadı"
+				empty.Font = Enum.Font.GothamMedium
+				empty.TextSize = 12
+				empty.TextColor3 = MUTED
+				empty.Parent = usersList
+				Instance.new("UICorner", empty).CornerRadius = UDim.new(0, 6)
+				return
+			end
+			for i, u in ipairs(arr) do
+				local row = Instance.new("Frame")
+				row.Size = UDim2.new(1, 0, 0, 48)
+				row.BackgroundColor3 = PANEL
+				row.LayoutOrder = i
+				row.Parent = usersList
+				Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+				local nameLbl = Instance.new("TextLabel")
+				nameLbl.Position = UDim2.fromOffset(10, 2)
+				nameLbl.Size = UDim2.new(0.42, -10, 0, 22)
+				nameLbl.BackgroundTransparency = 1
+				nameLbl.Text = (u.isAdmin and "👑 " or "👤 ") .. tostring(u.username)
+				nameLbl.Font = Enum.Font.GothamBold
+				nameLbl.TextSize = 12
+				nameLbl.TextColor3 = u.isAdmin and PUMPKIN or TEXT
+				nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+				nameLbl.Parent = row
+				local keyLbl = Instance.new("TextLabel")
+				keyLbl.Position = UDim2.fromOffset(10, 24)
+				keyLbl.Size = UDim2.new(0.42, -10, 0, 20)
+				keyLbl.BackgroundTransparency = 1
+				keyLbl.Text = "🔑 " .. tostring(u.key or "?")
+				keyLbl.Font = Enum.Font.Code
+				keyLbl.TextSize = 10
+				keyLbl.TextColor3 = MUTED
+				keyLbl.TextXAlignment = Enum.TextXAlignment.Left
+				keyLbl.Parent = row
+				local seenLbl = Instance.new("TextLabel")
+				seenLbl.Position = UDim2.new(0.42, 0, 0, 2)
+				seenLbl.Size = UDim2.new(0.3, 0, 0, 22)
+				seenLbl.BackgroundTransparency = 1
+				seenLbl.Text = "🕐 " .. timeAgo(u.lastSeen)
+				seenLbl.Font = Enum.Font.GothamMedium
+				seenLbl.TextSize = 11
+				seenLbl.TextColor3 = MUTED
+				seenLbl.TextXAlignment = Enum.TextXAlignment.Left
+				seenLbl.Parent = row
+				local placeLbl = Instance.new("TextLabel")
+				placeLbl.Position = UDim2.new(0.42, 0, 0, 24)
+				placeLbl.Size = UDim2.new(0.3, 0, 0, 20)
+				placeLbl.BackgroundTransparency = 1
+				placeLbl.Text = "🎮 " .. tostring(u.placeId or "?")
+				placeLbl.Font = Enum.Font.Code
+				placeLbl.TextSize = 10
+				placeLbl.TextColor3 = MUTED
+				placeLbl.TextXAlignment = Enum.TextXAlignment.Left
+				placeLbl.Parent = row
+				local delB = Instance.new("TextButton")
+				delB.AnchorPoint = Vector2.new(1, 0.5)
+				delB.Position = UDim2.new(1, -8, 0.5, 0)
+				delB.Size = UDim2.fromOffset(56, 26)
+				delB.BackgroundColor3 = RED
+				delB.Text = "🗑 Sil"
+				delB.Font = Enum.Font.GothamBold
+				delB.TextSize = 11
+				delB.TextColor3 = TEXT
+				delB.Parent = row
+				Instance.new("UICorner", delB).CornerRadius = UDim.new(0, 5)
+				delB.Activated:Connect(function()
+					delB.Text = "..."
+					delB.Active = false
+					task.spawn(function()
+						pcall(function()
+							HttpService:RequestAsync({
+								Url = FIREBASE_URL .. "/usage/" .. tostring(u.userId) .. ".json",
+								Method = "PUT",
+								Body = "null"
+							})
+						end)
+						row:Destroy()
+					end)
+				end)
+			end
+		end)
+	end
+	refreshUBtn.Activated:Connect(function() task.spawn(refreshAdminUsers) end)
+
+	-- Admin tab seçilince otomatik yükle
+	local origSelectTab = selectTab
+	selectTab = function(name)
+		origSelectTab(name)
+		if name == "Admin" then
+			if refreshAdminKeys then task.spawn(refreshAdminKeys) end
+			if refreshAdminUsers then task.spawn(refreshAdminUsers) end
+		end
+	end
+	-- Butonları yeniden bağla
+	for n, b in pairs(tabButtons) do
+		local tabName = n
+		b.Activated:Connect(function()
+			if tabName == "Admin" then
+				if refreshAdminKeys then task.spawn(refreshAdminKeys) end
+				if refreshAdminUsers then task.spawn(refreshAdminUsers) end
+			end
+		end)
+	end
+end
+
+-- ============ OTHER PAGES ============
 section(playerPage, "Bhop")
 local bhopSettings = createSettingsContainer()
 toggle(playerPage, "Bhop", "BhopOn", nil, bhopSettings, "Bhop Ayarları")
@@ -801,7 +1266,6 @@ section(playerPage, "Koruma")
 toggle(playerPage, "Anti Fling (Oyuncuların İçinden Geç)", "AntiFlingOn")
 toggle(playerPage, "Noclip (Duvar İçinden Geç)", "NoclipOn")
 
--- COMBAT
 section(combatPage, "Aimbot")
 local aimbotSettings = createSettingsContainer()
 toggle(combatPage, "Aimbot", "AimOn", nil, aimbotSettings, "Aimbot Ayarları")
@@ -835,7 +1299,6 @@ slider(silentSettings, "Headshot Chance (%)", "SilentHeadshotChance", 0, 100, 5,
 toggle(silentSettings, "AutoFire", "SilentAutoFire")
 toggle(silentSettings, "🎯 Trigger", "SilentTrigger")
 
--- ESP
 section(espPage, "ESP")
 local espSettings = createSettingsContainer()
 toggle(espPage, "ESP", "EspOn", nil, espSettings, "ESP Ayarları")
@@ -846,7 +1309,6 @@ toggle(espSettings, "🎭 MM2 Modu (Şerif/Katil/Masum)", "EspMM2")
 toggle(espSettings, "🗡️ Item Resmini Göster", "EspItem")
 slider(espSettings, "Max Mesafe", "EspDistance", 50, 2000, 50, "%d")
 
--- ARABA
 section(carPage, "Araba Uçurma")
 local carFlySettings = createSettingsContainer()
 toggle(carPage, "Arabayı Uçur", "CarFlyOn", nil, carFlySettings, "Araba Uçurma Ayarları")
@@ -857,7 +1319,6 @@ local carSpeedSettings = createSettingsContainer()
 toggle(carPage, "Hız Ayarı", "CarSpeedOn", nil, carSpeedSettings, "Araba Hız Ayarları")
 slider(carSpeedSettings, "Hedef Hız", "CarSpeedValue", 30, 500, 10, "%d")
 
--- OTO CLICK
 local clickMarker = Instance.new("Frame")
 clickMarker.Size = UDim2.fromOffset(28, 28)
 clickMarker.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -937,13 +1398,10 @@ task.spawn(function()
 				VirtualInputManager:SendMouseButtonEvent(S.AutoClickPos.X, S.AutoClickPos.Y, 0, true, game, 1)
 				VirtualInputManager:SendMouseButtonEvent(S.AutoClickPos.X, S.AutoClickPos.Y, 0, false, game, 1)
 			end)
-		else
-			task.wait(0.1)
-		end
+		else task.wait(0.1) end
 	end
 end)
 
--- BUTONLAR
 local quickButtons = {}
 local QUICK_BTNS = {
 	{ key = "AimOn", emoji = "🎯", label = "Aimbot" },
@@ -1078,18 +1536,6 @@ registerRefresh(function() menuScale.Scale = S.MenuScale / 100 end)
 section(settingsPage, "Görünüm")
 colorPick(settingsPage, "Tema Rengi", "ThemeColor", THEME_PALETTE, function() applyTheme() end)
 
-section(settingsPage, "Buton")
-textInput(settingsPage, "Buton Yazısı", "ButtonEmoji", function(v)
-	if toggleBtn and S.ButtonImage == "" then toggleBtn.Text = v end
-end)
-textInput(settingsPage, "Görsel ID", "ButtonImage", function(v)
-	if toggleBtn then
-		if v ~= "" then toggleBtn.Text = ""; toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
-		else toggleBtn.Text = S.ButtonEmoji; toggleBtn.Image = "" end
-	end
-end)
-
--- SAFE MODE
 section(settingsPage, "🛡 Güvenli Mod")
 local safeModeSettings = createSettingsContainer()
 local function applySafeHooks()
@@ -1097,9 +1543,6 @@ local function applySafeHooks()
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 		StarterGui:SetCore("ResetButtonCallback", false)
 	end)
-	if syn and syn.protect_gui then pcall(function() syn.protect_gui(gui) end); pcall(function() if espGui then syn.protect_gui(espGui) end end)
-	elseif protect_gui then pcall(function() protect_gui(gui) end); pcall(function() if espGui then protect_gui(espGui) end end)
-	elseif gethui then pcall(function() gui.Parent = gethui() end); pcall(function() if espGui then espGui.Parent = gethui() end end) end
 end
 local function removeSafeHooks()
 	pcall(function()
@@ -1111,119 +1554,6 @@ toggle(settingsPage, "🛡 Safe Mode (Ban Koruması)", "SafeMode", function(v)
 	if v then applySafeHooks() else removeSafeHooks() end
 end, safeModeSettings, "Safe Mode Ayarları")
 toggle(safeModeSettings, "Risk Göstergesi", "RiskMeterOn")
-
--- Risk konum
-section(settingsPage, "📊 Risk Konum")
-do
-	local row = baseRow(settingsPage, 90)
-	local l1 = Instance.new("TextLabel")
-	l1.Position = UDim2.fromOffset(12, 4); l1.Size = UDim2.new(1, -24, 0, 16)
-	l1.BackgroundTransparency = 1; l1.Text = "Yatay (X)"
-	l1.Font = Enum.Font.GothamMedium; l1.TextSize = 11; l1.TextColor3 = MUTED
-	l1.TextXAlignment = Enum.TextXAlignment.Left; l1.Parent = row
-	local barX = Instance.new("Frame")
-	barX.Position = UDim2.new(0, 12, 0, 24); barX.Size = UDim2.new(1, -24, 0, 6)
-	barX.BackgroundColor3 = OFF; barX.Parent = row
-	Instance.new("UICorner", barX).CornerRadius = UDim.new(1, 0)
-	local fillX = Instance.new("Frame")
-	fillX.BackgroundColor3 = S.ThemeColor; fillX.Size = UDim2.fromScale(S.RiskMeterX, 1); fillX.Parent = barX
-	Instance.new("UICorner", fillX).CornerRadius = UDim.new(1, 0)
-	local hitX = Instance.new("TextButton")
-	hitX.Position = UDim2.new(0, 6, 0, 14); hitX.Size = UDim2.new(1, -12, 0, 24)
-	hitX.BackgroundTransparency = 1; hitX.Text = ""; hitX.Parent = row
-	hitX.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			S.RiskMeterX = math.clamp((i.Position.X - barX.AbsolutePosition.X) / math.max(barX.AbsoluteSize.X, 1), 0, 1)
-			fillX.Size = UDim2.fromScale(S.RiskMeterX, 1)
-		end
-	end)
-	local l2 = Instance.new("TextLabel")
-	l2.Position = UDim2.fromOffset(12, 46); l2.Size = UDim2.new(1, -24, 0, 16)
-	l2.BackgroundTransparency = 1; l2.Text = "Dikey (Y)"
-	l2.Font = Enum.Font.GothamMedium; l2.TextSize = 11; l2.TextColor3 = MUTED
-	l2.TextXAlignment = Enum.TextXAlignment.Left; l2.Parent = row
-	local barY = Instance.new("Frame")
-	barY.Position = UDim2.new(0, 12, 0, 66); barY.Size = UDim2.new(1, -24, 0, 6)
-	barY.BackgroundColor3 = OFF; barY.Parent = row
-	Instance.new("UICorner", barY).CornerRadius = UDim.new(1, 0)
-	local fillY = Instance.new("Frame")
-	fillY.BackgroundColor3 = S.ThemeColor; fillY.Size = UDim2.fromScale(S.RiskMeterY, 1); fillY.Parent = barY
-	Instance.new("UICorner", fillY).CornerRadius = UDim.new(1, 0)
-	local hitY = Instance.new("TextButton")
-	hitY.Position = UDim2.new(0, 6, 0, 56); hitY.Size = UDim2.new(1, -12, 0, 24)
-	hitY.BackgroundTransparency = 1; hitY.Text = ""; hitY.Parent = row
-	hitY.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			S.RiskMeterY = math.clamp((i.Position.X - barY.AbsolutePosition.X) / math.max(barY.AbsoluteSize.X, 1), 0, 1)
-			fillY.Size = UDim2.fromScale(S.RiskMeterY, 1)
-		end
-	end)
-end
-
--- ADMIN PANEL
-if isAdmin then
-	section(settingsPage, "🔑 Anahtar Yönetimi (Admin)")
-	local adminFrame = Instance.new("Frame")
-	adminFrame.LayoutOrder = nextOrder(settingsPage)
-	adminFrame.Size = UDim2.new(1, 0, 0, 250)
-	adminFrame.BackgroundColor3 = PANEL; adminFrame.BorderSizePixel = 0
-	adminFrame.Parent = settingsPage
-	Instance.new("UICorner", adminFrame).CornerRadius = UDim.new(0, 9)
-	local function lbl(txt, y)
-		local l = Instance.new("TextLabel")
-		l.Position = UDim2.fromOffset(10, y); l.Size = UDim2.new(1, -20, 0, 18)
-		l.BackgroundTransparency = 1; l.Text = txt
-		l.Font = Enum.Font.GothamMedium; l.TextSize = 12; l.TextColor3 = MUTED
-		l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = adminFrame
-	end
-	lbl("Süre", 6)
-	local durBox = Instance.new("TextBox")
-	durBox.Position = UDim2.fromOffset(10, 26); durBox.Size = UDim2.new(0.3, -15, 0, 28)
-	durBox.BackgroundColor3 = OFF; durBox.Font = Enum.Font.GothamBold; durBox.TextSize = 13
-	durBox.TextColor3 = TEXT; durBox.Text = "1"; durBox.Parent = adminFrame
-	Instance.new("UICorner", durBox).CornerRadius = UDim.new(0, 6)
-	local unitBtn = Instance.new("TextButton")
-	unitBtn.Position = UDim2.new(0.3, 0, 0, 26); unitBtn.Size = UDim2.new(0.4, -10, 0, 28)
-	unitBtn.BackgroundColor3 = OFF; unitBtn.Font = Enum.Font.GothamBold; unitBtn.TextSize = 12
-	unitBtn.TextColor3 = TEXT; unitBtn.Parent = adminFrame
-	Instance.new("UICorner", unitBtn).CornerRadius = UDim.new(0, 6)
-	local unitCycle = { {1, "Saniye"}, {60, "Dakika"}, {3600, "Saat"}, {86400, "Gün"}, {604800, "Hafta"}, {2592000, "Ay"}, {31536000, "Yıl"} }
-	local unitIdx = 4
-	unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
-	unitBtn.Activated:Connect(function()
-		unitIdx = unitIdx % #unitCycle + 1
-		unitBtn.Text = unitCycle[unitIdx][2] .. " ▾"
-	end)
-	local genBtn = Instance.new("TextButton")
-	genBtn.Position = UDim2.fromOffset(10, 66); genBtn.Size = UDim2.new(1, -20, 0, 34)
-	genBtn.BackgroundColor3 = S.ThemeColor; genBtn.Text = "➕ Anahtar Üret"
-	genBtn.Font = Enum.Font.GothamBold; genBtn.TextSize = 13; genBtn.TextColor3 = TEXT
-	genBtn.Parent = adminFrame
-	Instance.new("UICorner", genBtn).CornerRadius = UDim.new(0, 7)
-	local outBox = Instance.new("TextBox")
-	outBox.Position = UDim2.fromOffset(10, 106); outBox.Size = UDim2.new(1, -20, 0, 70)
-	outBox.BackgroundColor3 = OFF; outBox.Font = Enum.Font.Code; outBox.TextSize = 11
-	outBox.TextColor3 = TEXT; outBox.Text = ""; outBox.PlaceholderText = "Anahtar"
-	outBox.TextWrapped = true; outBox.MultiLine = true; outBox.ClearTextOnFocus = false
-	outBox.Parent = adminFrame
-	Instance.new("UICorner", outBox).CornerRadius = UDim.new(0, 6)
-	local copyKeyBtn = Instance.new("TextButton")
-	copyKeyBtn.Position = UDim2.fromOffset(10, 182); copyKeyBtn.Size = UDim2.new(0.49, -15, 0, 26)
-	copyKeyBtn.BackgroundColor3 = OFF; copyKeyBtn.Text = "📋 Kopyala"
-	copyKeyBtn.Font = Enum.Font.GothamBold; copyKeyBtn.TextSize = 11; copyKeyBtn.TextColor3 = S.ThemeColor
-	copyKeyBtn.Parent = adminFrame
-	Instance.new("UICorner", copyKeyBtn).CornerRadius = UDim.new(0, 6)
-	genBtn.Activated:Connect(function()
-		local n = tonumber(durBox.Text) or 1
-		local sec = n * unitCycle[unitIdx][1]
-		local key = dbGenerateKey(sec)
-		outBox.Text = key
-		pcall(function() if setclipboard then setclipboard(key) end end)
-	end)
-	copyKeyBtn.Activated:Connect(function()
-		if outBox.Text ~= "" then pcall(function() if setclipboard then setclipboard(outBox.Text) end end) end
-	end)
-end
 
 selectTab("Player")
 
@@ -1299,7 +1629,6 @@ local function wallbangRaycast(origin, targetPos, targetChar)
 	return nil
 end
 
--- AIMBOT
 local fovCircle = Instance.new("Frame")
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 fovCircle.Position = UDim2.fromScale(0.5, 0.5)
@@ -1328,7 +1657,6 @@ RunService:BindToRenderStep("OgdeAimbot", Enum.RenderPriority.Camera.Value + 1, 
 	end
 end)
 
--- SILENT AIM
 local silentFovCircle = Instance.new("Frame")
 silentFovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 silentFovCircle.Position = UDim2.fromScale(0.5, 0.5)
@@ -1378,11 +1706,9 @@ RunService:BindToRenderStep("OgdeSilentAim", Enum.RenderPriority.Camera.Value + 
 			else silentTarget = newTarget.Parent:FindFirstChild("UpperTorso") or newTarget.Parent:FindFirstChild("Torso") or newTarget end
 		else silentTarget = nil end
 	else silentTarget = nil end
-
 	if silentTarget then
 		silentTargetPredicted = predictedPos(silentTarget, S.SilentPredict)
 	end
-
 	if S.SilentTrigger then
 		local trigVisible = getTarget(S.SilentHitbox, S.SilentFov, true, S.SilentTeam, S.SilentRange)
 		if trigVisible and not triggerWasVisible then
@@ -1456,7 +1782,6 @@ pcall(function()
 	setreadonly(mt, true)
 end)
 
--- NO RECOIL
 local lastCamRot = nil
 pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
 RunService:BindToRenderStep("OgdeNoRecoil", Enum.RenderPriority.Camera.Value + 2, function()
@@ -1469,7 +1794,6 @@ RunService:BindToRenderStep("OgdeNoRecoil", Enum.RenderPriority.Camera.Value + 2
 	else lastCamRot = nil end
 end)
 
--- ESP
 local espGui = Instance.new("ScreenGui")
 espGui.Name = "OgdeESP_Screen"
 espGui.ResetOnSpawn = false
@@ -1488,7 +1812,6 @@ local function createEsp(plr)
 	container.BackgroundTransparency = 1
 	container.Visible = false
 	container.Parent = espGui
-	
 	local box = Instance.new("Frame")
 	box.Size = UDim2.fromScale(1, 1)
 	box.BackgroundTransparency = 1
@@ -1496,7 +1819,6 @@ local function createEsp(plr)
 	box.Parent = container
 	local stroke = Instance.new("UIStroke", box)
 	stroke.Thickness = 1.5
-	
 	local hpBg = Instance.new("Frame")
 	hpBg.Size = UDim2.new(0, 3, 1, 0)
 	hpBg.Position = UDim2.new(0, -6, 0, 0)
@@ -1509,7 +1831,6 @@ local function createEsp(plr)
 	hpFill.Position = UDim2.new(0, 0, 1, 0)
 	hpFill.BorderSizePixel = 0
 	hpFill.Parent = hpBg
-	
 	local toolImage = Instance.new("ImageLabel")
 	toolImage.AnchorPoint = Vector2.new(0.5, 1)
 	toolImage.Position = UDim2.new(0.5, 0, 0, -8)
@@ -1518,7 +1839,6 @@ local function createEsp(plr)
 	toolImage.ScaleType = Enum.ScaleType.Fit
 	toolImage.Visible = false
 	toolImage.Parent = container
-
 	espObjects[plr] = { Container = container, Box = box, Stroke = stroke, HpBg = hpBg, HpFill = hpFill, ToolImage = toolImage }
 end
 
@@ -1545,31 +1865,22 @@ RunService.RenderStepped:Connect(function()
 					o.Container.Position = UDim2.fromOffset(headPos.X - width / 2, headPos.Y)
 					o.Container.Size = UDim2.fromOffset(width, height)
 					o.Container.Visible = true
-					
 					if S.EspMM2 then
 						local role = getMM2Role(plr)
 						o.Stroke.Color = getRoleColor(role)
-					else
-						o.Stroke.Color = S.EspColor
-					end
-					
+					else o.Stroke.Color = S.EspColor end
 					if S.EspItem then
 						local tool = char:FindFirstChildOfClass("Tool")
+						if not tool then
+							local bp = plr:FindFirstChildOfClass("Backpack")
+							if bp then tool = bp:FindFirstChildOfClass("Tool") end
+						end
 						if tool then
 							local img = getToolImage(tool)
-							if img then
-								o.ToolImage.Image = img
-								o.ToolImage.Visible = true
-							else
-								o.ToolImage.Visible = false
-							end
-						else
-							o.ToolImage.Visible = false
-						end
-					else
-						o.ToolImage.Visible = false
-					end
-					
+							if img then o.ToolImage.Image = img; o.ToolImage.Visible = true
+							else o.ToolImage.Visible = false end
+						else o.ToolImage.Visible = false end
+					else o.ToolImage.Visible = false end
 					o.HpBg.Visible = S.EspHealth
 					local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
 					o.HpFill.Size = UDim2.new(1, 0, frac, 0)
@@ -1581,7 +1892,6 @@ RunService.RenderStepped:Connect(function()
 end)
 Players.PlayerRemoving:Connect(removeEsp)
 
--- HAREKET + ARAÇ + ANTIFLING
 local savedSpeed = nil
 local savedBhopSpeed = nil
 local spinning = false
@@ -1633,13 +1943,9 @@ RunService.Heartbeat:Connect(function(dt)
 		savedSpeed = nil; savedBhopSpeed = nil
 		return
 	end
-
-	-- GELİŞMİŞ ANTIFLING
 	if S.AntiFlingOn then
 		for _, v in pairs(root:GetChildren()) do
-			if v:IsA("BodyMover") and not v:GetAttribute("OgdeOwned") then
-				v:Destroy()
-			end
+			if v:IsA("BodyMover") and not v:GetAttribute("OgdeOwned") then v:Destroy() end
 		end
 		local vel = root.AssemblyLinearVelocity
 		local ang = root.AssemblyAngularVelocity
@@ -1655,20 +1961,17 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 	end
-
 	if S.NoclipOn then
 		for _, v in pairs(char:GetDescendants()) do
 			if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end
 		end
 	end
-
 	if S.SpeedOn then
 		if not savedSpeed then savedSpeed = hum.WalkSpeed end
 		hum.WalkSpeed = 16
 		local moveDir = hum.MoveDirection
 		if moveDir.Magnitude > 0 then root.CFrame = root.CFrame + (moveDir * S.SpeedValue * dt) end
 	elseif savedSpeed then hum.WalkSpeed = savedSpeed; savedSpeed = nil end
-
 	if S.BhopOn then
 		local state = hum:GetState()
 		if state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping then
@@ -1677,7 +1980,6 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif savedBhopSpeed then hum.WalkSpeed = savedBhopSpeed; savedBhopSpeed = nil end
 		if S.BhopAuto and hum.MoveDirection.Magnitude > 0 and state ~= Enum.HumanoidStateType.Freefall then hum.Jump = true end
 	elseif savedBhopSpeed then hum.WalkSpeed = savedBhopSpeed; savedBhopSpeed = nil end
-
 	if S.FlyOn then
 		local camera = workspace.CurrentCamera
 		if not flyBV or flyBV.Parent ~= root then
@@ -1685,14 +1987,12 @@ RunService.Heartbeat:Connect(function(dt)
 			flyBV = Instance.new("BodyVelocity")
 			flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
 			flyBV.Velocity = Vector3.zero
-			flyBV.Name = S.SafeMode and ("Anim_" .. math.random(1000, 9999)) or "BodyVelocity"
 			flyBV:SetAttribute("OgdeOwned", true)
 			flyBV.Parent = root
 			flyBG = Instance.new("BodyGyro")
 			flyBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
 			flyBG.P = 1e4
 			flyBG.CFrame = camera.CFrame
-			flyBG.Name = S.SafeMode and ("Anim2_" .. math.random(1000, 9999)) or "BodyGyro"
 			flyBG:SetAttribute("OgdeOwned", true)
 			flyBG.Parent = root
 		end
@@ -1706,16 +2006,13 @@ RunService.Heartbeat:Connect(function(dt)
 		flyBV.Velocity = dir.Magnitude > 0.01 and dir.Unit * S.FlySpeed or Vector3.zero
 		flyBG.CFrame = camera.CFrame
 	elseif flyBV then stopFly(hum) end
-
 	if S.SpinOn then
 		hum.AutoRotate = false
 		root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(S.SpinSpeed) * dt, 0)
 		spinning = true
 	elseif spinning then hum.AutoRotate = true; spinning = false end
-
 	local vehicle, vehicleSeat = getVehicleAndSeat()
 	local vPart = getVehiclePart(vehicle)
-
 	if S.CarFlyOn and vPart then
 		if not carFlyBV or carFlyBV.Parent ~= vPart then
 			stopCarFly()
@@ -1739,10 +2036,6 @@ RunService.Heartbeat:Connect(function(dt)
 			if UIS:IsKeyDown(Enum.KeyCode.D) then moveS += 1 end
 			if UIS:IsKeyDown(Enum.KeyCode.A) then moveS -= 1 end
 		end
-		if UIS.TouchEnabled and vehicleSeat then
-			moveF = moveF + vehicleSeat.ThrottleFloat
-			moveS = moveS + vehicleSeat.SteerFloat
-		end
 		moveF = math.clamp(moveF, -1, 1); moveS = math.clamp(moveS, -1, 1)
 		local dir = cam.CFrame.LookVector * moveF + cam.CFrame.RightVector * moveS
 		local up = 0
@@ -1752,7 +2045,6 @@ RunService.Heartbeat:Connect(function(dt)
 		carFlyBV.Velocity = dir.Magnitude > 0.01 and dir.Unit * S.CarFlySpeed or Vector3.zero
 		carFlyBG.CFrame = cam.CFrame
 	elseif carFlyBV then stopCarFly() end
-
 	if S.CarSpeedOn and vPart and not S.CarFlyOn then
 		local vel2 = vPart.AssemblyLinearVelocity
 		local horizontal = Vector3.new(vel2.X, 0, vel2.Z)
@@ -1770,31 +2062,35 @@ RunService.Heartbeat:Connect(function(dt)
 	elseif carSpeedBV then stopCarSpeed() end
 end)
 
--- YAN BUTON (120Hz Optimized Drag)
+-- 🎃 YAN BUTON
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "OgdeToggle"
 toggleBtn.AnchorPoint = Vector2.new(0, 0.5)
 toggleBtn.Position = UDim2.new(0, 10, 0.5, 0)
 toggleBtn.Size = UDim2.fromOffset(60, 60)
-toggleBtn.BackgroundColor3 = BG
-toggleBtn.TextSize = 24
-toggleBtn.TextColor3 = BLUE
+toggleBtn.BackgroundColor3 = BLACK
+toggleBtn.TextSize = 32
+toggleBtn.Text = "🎃"
+toggleBtn.TextColor3 = PUMPKIN
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.ZIndex = 10
 toggleBtn.Parent = gui
-toggleBtn.Visible = false
+toggleBtn.Visible = true
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
 local tStroke = Instance.new("UIStroke")
-tStroke.Color = BLUE
-tStroke.Thickness = 2
+tStroke.Color = PUMPKIN
+tStroke.Thickness = 2.5
 tStroke.Parent = toggleBtn
-if S.ButtonImage ~= "" then toggleBtn.Text = ""; toggleBtn.Image = "rbxassetid://" .. S.ButtonImage
-else toggleBtn.Text = S.ButtonEmoji end
 
 local openInfo = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local isOpen = false
+
 local function toggleMenu()
-	if not isAuthed then return end
+	if not isAuthed then
+		local authGui = playerGui:FindFirstChild("OgdeAuth")
+		if authGui then authGui.DisplayOrder = 1001 end
+		return
+	end
 	isOpen = not isOpen
 	local target = S.MenuScale / 100
 	if isOpen then
@@ -1808,39 +2104,43 @@ local function toggleMenu()
 	end
 end
 
-local dragging = false
-local dragStart, dragOriginPos, hasDragged = nil, nil, false
-local cachedStartPos, cachedOrigPos
+local dragActive = false
+local dragMoved = false
+local dragStart = nil
+local dragOrigPos = nil
 
 toggleBtn.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = true
-		cachedStartPos = input.Position
-		cachedOrigPos = toggleBtn.Position
-		hasDragged = false
+		dragActive = true
+		dragMoved = false
+		dragStart = Vector2.new(input.Position.X, input.Position.Y)
+		dragOrigPos = toggleBtn.Position
 	end
 end)
 
-UIS.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		if dragging and not hasDragged then toggleMenu() end
-		dragging = false
-		hasDragged = false
-	end
-end)
-
-RunService.RenderStepped:Connect(function()
-	if dragging then
-		local mousePos = UIS:GetMouseLocation()
-		local delta = Vector2.new(mousePos.X, mousePos.Y) - cachedStartPos
-		if delta.Magnitude > 5 then
-			hasDragged = true
-			toggleBtn.Position = UDim2.new(cachedOrigPos.X.Scale, cachedOrigPos.X.Offset + delta.X, cachedOrigPos.Y.Scale, cachedOrigPos.Y.Offset + delta.Y)
+toggleBtn.InputChanged:Connect(function(input)
+	if not dragActive then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local currentPos = Vector2.new(input.Position.X, input.Position.Y)
+		local delta = currentPos - dragStart
+		if delta.Magnitude > 10 then
+			dragMoved = true
+			toggleBtn.Position = UDim2.new(dragOrigPos.X.Scale, dragOrigPos.X.Offset + delta.X, dragOrigPos.Y.Scale, dragOrigPos.Y.Offset + delta.Y)
 		end
 	end
 end)
 
--- AUTH UI
+toggleBtn.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragActive = false
+	end
+end)
+
+toggleBtn.Activated:Connect(function()
+	if dragMoved then dragMoved = false; return end
+	toggleMenu()
+end)
+
 function showAuthUI(onSuccess)
 	local g = Instance.new("ScreenGui")
 	g.Name = "OgdeAuth"
@@ -1862,11 +2162,11 @@ function showAuthUI(onSuccess)
 	p.Parent = g
 	Instance.new("UICorner", p).CornerRadius = UDim.new(0, 14)
 	local st = Instance.new("UIStroke", p)
-	st.Color = BLUE; st.Thickness = 1.5
+	st.Color = PUMPKIN; st.Thickness = 1.5
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.new(1, 0, 0, 70)
-	t.BackgroundTransparency = 1; t.Text = "OGDE"
-	t.Font = Enum.Font.GothamBold; t.TextSize = 36; t.TextColor3 = BLUE; t.Parent = p
+	t.BackgroundTransparency = 1; t.Text = "🎃 OGDE"
+	t.Font = Enum.Font.GothamBold; t.TextSize = 32; t.TextColor3 = PUMPKIN; t.Parent = p
 	local sub = Instance.new("TextLabel")
 	sub.Position = UDim2.fromOffset(0, 70)
 	sub.Size = UDim2.new(1, 0, 0, 20)
@@ -1886,43 +2186,41 @@ function showAuthUI(onSuccess)
 	err.TextColor3 = Color3.fromRGB(255, 100, 100); err.Parent = p
 	local btn = Instance.new("TextButton")
 	btn.Position = UDim2.new(0, 30, 0, 190); btn.Size = UDim2.new(1, -60, 0, 46)
-	btn.BackgroundColor3 = BLUE; btn.Text = "GİRİŞ"
-	btn.Font = Enum.Font.GothamBold; btn.TextSize = 15; btn.TextColor3 = TEXT
+	btn.BackgroundColor3 = PUMPKIN; btn.Text = "GİRİŞ"
+	btn.Font = Enum.Font.GothamBold; btn.TextSize = 15; btn.TextColor3 = BLACK
 	btn.Parent = p
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 	local disc = Instance.new("TextLabel")
 	disc.Position = UDim2.fromOffset(0, 246); disc.Size = UDim2.new(1, 0, 0, 20)
 	disc.BackgroundTransparency = 1; disc.Text = "Discord: ogde"
 	disc.Font = Enum.Font.GothamMedium; disc.TextSize = 11; disc.TextColor3 = MUTED; disc.Parent = p
-	
 	btn.Activated:Connect(function()
 		local key = (box.Text or ""):gsub("%s+", "")
 		if key == "" then err.Text = "Anahtar boş"; return end
 		btn.Text = "Yükleniyor..."
-		dbLoadKeys() -- Firebase'den güncel anahtarları çek
+		dbLoadKeys()
 		task.wait(0.5)
 		local ok, msg = dbValidateKey(key)
-		if not ok then 
-			err.Text = msg
-			btn.Text = "GİRİŞ"
-			return 
-		end
-		isAuthed = true; currentKey = key; keyExp = VALID_KEYS[key].exp or 0
-		g:Destroy(); onSuccess()
+		if not ok then err.Text = msg; btn.Text = "GİRİŞ"; return end
+		isAuthed = true
+		currentKey = key
+		keyExp = VALID_KEYS[key].exp or 0
+		task.spawn(trackUsage)
+		g:Destroy()
+		onSuccess()
 	end)
 end
 
 if isAdmin then
-	toggleBtn.Visible = true
 	task.spawn(function() dbLoadKeys() end)
 else
 	task.spawn(function() 
 		dbLoadKeys()
-		showAuthUI(function() toggleBtn.Visible = true end) 
+		task.wait(0.3)
+		showAuthUI(function() end) 
 	end)
 end
 
--- CANLI SÜRE
 RunService.RenderStepped:Connect(function()
 	if isAdmin then keyTimer.Text = "👑 Yönetici"; keyTimer.TextColor3 = BLUE
 	elseif currentKey and keyExp > 0 then
@@ -1932,7 +2230,6 @@ RunService.RenderStepped:Connect(function()
 	else keyTimer.Text = "" end
 end)
 
--- TEMİZLİK
 _G.OgdeCleanup = function()
 	pcall(function() RunService:UnbindFromRenderStep("OgdeAimbot") end)
 	pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
@@ -1958,9 +2255,10 @@ _G.OgdeCleanup = function()
 		end
 	end
 	for _, b in pairs(quickButtons) do if b then b:Destroy() end end
-	gui:Destroy(); espGui:Destroy(); _G.OgdeAimbot = nil
+	if gui then gui:Destroy() end
+	if espGui then espGui:Destroy() end
 	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true) end)
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
-print("[Ogde] Script yüklendi! Global Key System (Firebase) Aktif.")
+print("[Ogde] ✅ Admin sekmesi eklendi! (Sadece Ahmetmuhammedpromax9 görür)")
