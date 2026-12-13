@@ -1,5 +1,5 @@
 -- KURULUM: StarterPlayer > StarterPlayerScripts > (+) > LocalScript
--- OGDE — Görsel Hitbox Kutusu (Resimdeki gibi) + Uzun Anahtar + Kalıcı Anahtar
+-- OGDE — Hitbox Özel Menü + Tıklama Düzeltmesi
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -27,7 +27,7 @@ local keyExp = 0
 local VALID_KEYS = {}
 
 -- ============================================================
--- ✅ KALICI ANAHTAR (writefile ile disk)
+-- ✅ KALICI ANAHTAR
 -- ============================================================
 local SAVE_FILE = "ogde_key.txt"
 
@@ -175,7 +175,7 @@ task.spawn(function()
 end)
 
 if _G.OgdeCleanup then pcall(_G.OgdeCleanup) end
-for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth", "OgdeConsole", "OgdeAnnounce" }) do
+for _, n in ipairs({ "OgdeMenu", "OgdeESP_Screen", "OgdeAuth", "OgdeConsole", "OgdeAnnounce", "HitboxMenu" }) do
 	local o = playerGui:FindFirstChild(n)
 	if o then o:Destroy() end
 end
@@ -195,9 +195,9 @@ local PUMPKIN = Color3.fromRGB(255, 130, 40)
 local BLACK = Color3.fromRGB(0, 0, 0)
 
 local PALETTE = {
-	Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 60, 60),
-	Color3.fromRGB(60, 255, 90), Color3.fromRGB(70, 150, 255),
-	Color3.fromRGB(255, 220, 60), Color3.fromRGB(200, 90, 255),
+	Color3.fromRGB(255, 60, 60), Color3.fromRGB(60, 150, 255),
+	Color3.fromRGB(165, 85, 255), Color3.fromRGB(60, 255, 90),
+	Color3.fromRGB(255, 220, 60), Color3.fromRGB(255, 255, 255),
 }
 local THEME_PALETTE = {
 	Color3.fromRGB(235, 50, 60), Color3.fromRGB(255, 60, 60),
@@ -215,15 +215,11 @@ local S = {
 	SilentWallbang = false, SilentWallbangv2 = false, SilentFullHS = false,
 	SilentRange = 3000, SilentHitChance = 100, SilentHeadshotChance = 65, SilentAutoFire = false,
 	SilentTrigger = false,
-	EspOn = false, EspColor = PALETTE[2], EspHealth = true, EspTeam = true,
+	EspOn = false, EspColor = Color3.fromRGB(255, 60, 60), EspHealth = true, EspTeam = true,
 	EspMM2 = false, EspDistance = 500, EspItem = true,
 	BhopOn = false, BhopBoost = 50, BhopAuto = true,
 	NoclipOn = false, AntiFlingOn = false,
-	-- ✅ YENİ HITBOX
-	HitboxOn = false, HitboxSize = 3,
-	HitboxHead = true, HitboxBody = true,
-	HitboxShowBox = true, -- Resimdeki gibi görünür kırmızı kutu
-	-- ✅ REACH
+	HitboxOn = false,
 	ReachOn = false, ReachValue = 15,
 	SafeMode = false, RiskMeterOn = true, RiskMeterX = 0.99, RiskMeterY = 0.01,
 	FlyOn = false, FlySpeed = 60,
@@ -247,6 +243,155 @@ local function refreshAllVisuals()
 	for _, fn in ipairs(refreshRegistry) do pcall(fn) end
 	if applyTheme then applyTheme() end
 end
+
+-- ============================================================
+-- ✅ SENİN HAZIR KODUN (Özel Hitbox Menüsü)
+-- ============================================================
+local hitboxMenuGui = nil
+local hbBoyut = 5
+local hbSeffaflik = 0.7
+local hbRenk = Color3.fromRGB(255, 60, 60)
+local hbAktif = true
+
+local function startHitboxMenu()
+	if hitboxMenuGui then return end
+	
+	hbBoyut = 5
+	hbSeffaflik = 0.7
+	hbRenk = Color3.fromRGB(255, 60, 60)
+	hbAktif = true
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "HitboxMenu"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
+	hitboxMenuGui = screenGui
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 250, 0, 225)
+	frame.Position = UDim2.new(0.5, -125, 0.5, -112)
+	frame.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Draggable = true
+	frame.Parent = screenGui
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+	local baslik = Instance.new("TextLabel")
+	baslik.Size = UDim2.new(1, 0, 0, 34)
+	baslik.BackgroundColor3 = Color3.fromRGB(45, 45, 56)
+	baslik.Text = "Hitbox Kontrol Menüsü"
+	baslik.TextColor3 = Color3.fromRGB(255, 255, 255)
+	baslik.Font = Enum.Font.GothamBold
+	baslik.TextSize = 14
+	baslik.Parent = frame
+	Instance.new("UICorner", baslik).CornerRadius = UDim.new(0, 10)
+
+	local kapatBtn = Instance.new("TextButton")
+	kapatBtn.Size = UDim2.new(0, 30, 0, 30)
+	kapatBtn.Position = UDim2.new(1, -38, 0, 2)
+	kapatBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+	kapatBtn.Text = "✕"
+	kapatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	kapatBtn.Font = Enum.Font.GothamBold
+	kapatBtn.TextSize = 14
+	kapatBtn.Parent = frame
+	Instance.new("UICorner", kapatBtn).CornerRadius = UDim.new(0, 6)
+	
+	kapatBtn.MouseButton1Click:Connect(function()
+		S.HitboxOn = false
+		refreshAllVisuals()
+	end)
+
+	local function butonOlustur(yazi, x, y, w, renk, fn)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(0, w, 0, 34)
+		btn.Position = UDim2.new(0, x, 0, y)
+		btn.BackgroundColor3 = renk
+		btn.Text = yazi
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamSemibold
+		btn.TextSize = 12
+		btn.Parent = frame
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+		btn.MouseButton1Click:Connect(fn)
+		return btn
+	end
+
+	local boyutBtn
+	boyutBtn = butonOlustur("Boyut: 5 (Değiştir)", 15, 46, 220, Color3.fromRGB(60, 110, 220), function()
+		if hbBoyut == 5 then hbBoyut = 10
+		elseif hbBoyut == 10 then hbBoyut = 16
+		else hbBoyut = 5 end
+		boyutBtn.Text = "Boyut: " .. hbBoyut .. " (Değiştir)"
+	end)
+
+	local seffaflikBtn
+	seffaflikBtn = butonOlustur("Şeffaflık: 0.7 (Değiştir)", 15, 88, 220, Color3.fromRGB(45, 135, 90), function()
+		if hbSeffaflik == 0.7 then hbSeffaflik = 0.3
+		elseif hbSeffaflik == 0.3 then hbSeffaflik = 1
+		else hbSeffaflik = 0.7 end
+		seffaflikBtn.Text = "Şeffaflık: " .. hbSeffaflik .. " (Değiştir)"
+	end)
+
+	butonOlustur("Kırmızı", 15, 130, 68, Color3.fromRGB(210, 55, 55), function()
+		hbRenk = Color3.fromRGB(255, 60, 60)
+	end)
+	butonOlustur("Mavi", 91, 130, 68, Color3.fromRGB(55, 125, 210), function()
+		hbRenk = Color3.fromRGB(60, 150, 255)
+	end)
+	butonOlustur("Mor", 167, 130, 68, Color3.fromRGB(140, 70, 210), function()
+		hbRenk = Color3.fromRGB(165, 85, 255)
+	end)
+
+	local durumBtn
+	durumBtn = butonOlustur("Durum: AÇIK", 15, 174, 220, Color3.fromRGB(75, 75, 90), function()
+		hbAktif = not hbAktif
+		durumBtn.Text = hbAktif and "Durum: AÇIK" or "Durum: KAPALI"
+	end)
+end
+
+local function stopHitboxMenu()
+	if hitboxMenuGui then
+		hitboxMenuGui:Destroy()
+		hitboxMenuGui = nil
+	end
+	hbAktif = false
+	for _, hedef in ipairs(Players:GetPlayers()) do
+		if hedef ~= player and hedef.Character then
+			local hrp = hedef.Character:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				hrp.Size = Vector3.new(2, 2, 1)
+				hrp.Transparency = 1
+				hrp.Material = Enum.Material.Plastic
+			end
+		end
+	end
+end
+
+RunService.RenderStepped:Connect(function()
+	if not hitboxMenuGui then return end
+	for _, hedef in ipairs(Players:GetPlayers()) do
+		if hedef ~= player and hedef.Character then
+			local hrp = hedef.Character:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				if hbAktif then
+					hrp.Size = Vector3.new(hbBoyut, hbBoyut, hbBoyut)
+					hrp.Transparency = hbSeffaflik
+					hrp.Color = hbRenk
+					hrp.Material = Enum.Material.Neon
+					hrp.CanCollide = false
+				else
+					hrp.Size = Vector3.new(2, 2, 1)
+					hrp.Transparency = 1
+					hrp.Material = Enum.Material.Plastic
+				end
+			end
+		end
+	end
+end)
+
+-- ============================================================
 
 local function captureCurrentConfig()
 	local data = {}
@@ -676,13 +821,15 @@ end
 local function rowLabel(row, text)
 	local l = Instance.new("TextLabel")
 	l.Position = UDim2.fromOffset(12, 0)
-	l.Size = UDim2.new(0.6, 0, 0, 40)
+	l.Size = UDim2.new(1, -65, 0, 40)
 	l.BackgroundTransparency = 1
 	l.Text = text
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = 15
 	l.TextColor3 = TEXT
 	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextYAlignment = Enum.TextYAlignment.Center
+	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Parent = row
 	return l
 end
@@ -719,41 +866,70 @@ end
 
 local function toggle(page, text, key, onChange, settingsFrame, title)
 	local row = baseRow(page, 40)
-	local lbl = rowLabel(row, text)
+	
+	-- ✅ 1. YAZI (Label)
+	local lbl = Instance.new("TextLabel")
+	lbl.Position = UDim2.fromOffset(12, 0)
 	if settingsFrame then
-		lbl.Size = UDim2.new(0.6, -30, 0, 40)
+		lbl.Size = UDim2.new(1, -105, 1, 0)
+	else
+		lbl.Size = UDim2.new(1, -65, 1, 0)
+	end
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 15
+	lbl.TextColor3 = TEXT
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextYAlignment = Enum.TextYAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.ZIndex = 1
+	lbl.Parent = row
+
+	-- ✅ 2. GEAR (Ayarlar Butonu)
+	if settingsFrame then
 		local gear = Instance.new("TextButton")
 		gear.Size = UDim2.fromOffset(24, 24)
-		gear.Position = UDim2.new(1, -90, 0.5, -12)
+		gear.AnchorPoint = Vector2.new(1, 0.5)
+		gear.Position = UDim2.new(1, -65, 0.5, 0)
 		gear.BackgroundTransparency = 1
 		gear.Text = "⚙"
 		gear.TextColor3 = S.ThemeColor
 		gear.TextSize = 18
 		gear.Font = Enum.Font.GothamBold
-		gear.ZIndex = 2
+		gear.ZIndex = 3
 		gear.Parent = row
 		gear.Activated:Connect(function() openSubPage(settingsFrame, title) end)
 	end
+	
+	-- ✅ 3. HIT (Tıklama Alanı) - Tüm satırı kaplar!
 	local hit = Instance.new("TextButton")
-	hit.Size = UDim2.new(1, -40, 1, 0)
+	hit.Size = UDim2.new(1, 0, 1, 0)
 	hit.BackgroundTransparency = 1
 	hit.Text = ""
+	hit.ZIndex = 2
 	hit.Parent = row
+	
+	-- ✅ 4. TOGGLE SWITCH
 	local track = Instance.new("Frame")
 	track.AnchorPoint = Vector2.new(1, 0.5)
 	track.Position = UDim2.new(1, -12, 0.5, 0)
 	track.Size = UDim2.fromOffset(44, 22)
 	track.BackgroundColor3 = OFF
+	track.ZIndex = 2
 	track.Parent = row
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 	regTheme(track, "BackgroundColor3", function() return S[key] end)
+	
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0, 0.5)
 	knob.Position = UDim2.new(0, 3, 0.5, 0)
 	knob.Size = UDim2.fromOffset(16, 16)
 	knob.BackgroundColor3 = TEXT
+	knob.ZIndex = 2
 	knob.Parent = track
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+	
 	local function refresh(animate)
 		local trackGoal = { BackgroundColor3 = S[key] and S.ThemeColor or OFF }
 		local knobGoal = { Position = UDim2.new(0, S[key] and 25 or 3, 0.5, 0) }
@@ -765,18 +941,20 @@ local function toggle(page, text, key, onChange, settingsFrame, title)
 			knob.Position = knobGoal.Position
 		end
 	end
+	
 	hit.Activated:Connect(function()
 		S[key] = not S[key]
 		refresh(true)
 		if onChange then onChange(S[key]) end
 	end)
+	
 	refresh(false)
 	registerRefresh(function() refresh(false) end)
 end
 
 local function slider(page, text, key, minV, maxV, step, fmt, onChange)
 	local row = baseRow(page, 58)
-	rowLabel(row, text).Size = UDim2.new(0.6, 0, 0, 34)
+	rowLabel(row, text).Size = UDim2.new(1, -80, 0, 34)
 	local valueLbl = Instance.new("TextLabel")
 	valueLbl.AnchorPoint = Vector2.new(1, 0)
 	valueLbl.Position = UDim2.new(1, -12, 0, 0)
@@ -786,6 +964,7 @@ local function slider(page, text, key, minV, maxV, step, fmt, onChange)
 	valueLbl.TextSize = 14
 	valueLbl.TextColor3 = MUTED
 	valueLbl.TextXAlignment = Enum.TextXAlignment.Right
+	valueLbl.TextYAlignment = Enum.TextYAlignment.Center
 	valueLbl.Parent = row
 	local bar = Instance.new("Frame")
 	bar.Position = UDim2.new(0, 12, 0, 40)
@@ -1706,14 +1885,15 @@ local spinSettings = createSettingsContainer()
 toggle(playerPage, "Spin", "SpinOn", nil, spinSettings, "Spin Ayarları")
 slider(spinSettings, "Dönüş Hızı", "SpinSpeed", 90, 3600, 90, "%d")
 
--- ✅ HITBOX & REACH
+-- ✅ YENİ HITBOX (Menü Açma/Kapama)
 section(playerPage, "🎯 Hitbox & Reach")
-local hitboxSettings = createSettingsContainer()
-toggle(playerPage, "Hitbox Genişlet", "HitboxOn", nil, hitboxSettings, "Hitbox Ayarları")
-slider(hitboxSettings, "Hitbox Boyutu", "HitboxSize", 1, 10, 1, "x%d")
-toggle(hitboxSettings, "🎯 Kafa Hitbox", "HitboxHead")
-toggle(hitboxSettings, "🫀 Gövde Hitbox", "HitboxBody")
-toggle(hitboxSettings, "👁️ Kırmızı Kutuyu Göster", "HitboxShowBox")
+toggle(playerPage, "Hitbox Menüsü", "HitboxOn", function(v)
+	if v then
+		startHitboxMenu()
+	else
+		stopHitboxMenu()
+	end
+end)
 
 local reachSettings = createSettingsContainer()
 toggle(playerPage, "Reach", "ReachOn", nil, reachSettings, "Reach Ayarları")
@@ -1908,7 +2088,12 @@ local function makeQuickBtn(cfg)
 	stroke.Color = S.ThemeColor
 	stroke.Thickness = 2
 	regTheme(stroke, "Color")
-	b.Activated:Connect(function() S[cfg.key] = not S[cfg.key] end)
+	b.Activated:Connect(function() 
+		S[cfg.key] = not S[cfg.key]
+		if cfg.key == "HitboxOn" then
+			if S.HitboxOn then startHitboxMenu() else stopHitboxMenu() end
+		end
+	end)
 	return b
 end
 local function refreshQuickBtns()
@@ -2395,13 +2580,12 @@ RunService.RenderStepped:Connect(function()
 end)
 Players.PlayerRemoving:Connect(removeEsp)
 
--- ============ HAREKET + HITBOX KUTUSU + REACH ============
+-- ============ HAREKET + REACH ============
 local savedSpeed, savedBhopSpeed = nil, nil
 local spinning = false
 local flyBV, flyBG = nil, nil
 local carFlyBV, carFlyBG = nil, nil
 local carSpeedBV = nil
-local hitboxAccum = 0
 local reachLastApply = 0
 
 local function stopFly(hum)
@@ -2437,81 +2621,6 @@ local function stopCarSpeed()
 	if carSpeedBV then carSpeedBV:Destroy() carSpeedBV = nil end
 end
 
--- ✅ GÖRSEL HITBOX KUTUSU (Resimdeki gibi kırmızı şeffaf)
-local function applyHitboxToPlayer(plr)
-	if not plr or plr == player then return end
-	local char = plr.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not hum or hum.Health <= 0 then return end
-
-	-- Kafa Kutusu
-	local head = char:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		local existing = char:FindFirstChild("OgdeHitbox_Head")
-		if S.HitboxHead then
-			if not existing then
-				existing = Instance.new("Part")
-				existing.Name = "OgdeHitbox_Head"
-				existing.Color = Color3.fromRGB(255, 50, 50)
-				existing.Material = Enum.Material.SmoothPlastic
-				existing.Transparency = S.HitboxShowBox and 0.6 or 1
-				existing.CanCollide = false
-				existing.CanQuery = true
-				existing.Massless = true
-				existing.Parent = char
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0 = head
-				weld.Part1 = existing
-				weld.Parent = existing
-			end
-			existing.Size = head.Size * S.HitboxSize
-			existing.CFrame = head.CFrame
-			existing.Transparency = S.HitboxShowBox and 0.6 or 1
-		elseif existing then
-			existing:Destroy()
-		end
-	end
-
-	-- Gövde Kutusu
-	local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-	if torso and torso:IsA("BasePart") then
-		local existing = char:FindFirstChild("OgdeHitbox_Body")
-		if S.HitboxBody then
-			if not existing then
-				existing = Instance.new("Part")
-				existing.Name = "OgdeHitbox_Body"
-				existing.Color = Color3.fromRGB(255, 50, 50)
-				existing.Material = Enum.Material.SmoothPlastic
-				existing.Transparency = S.HitboxShowBox and 0.6 or 1
-				existing.CanCollide = false
-				existing.CanQuery = true
-				existing.Massless = true
-				existing.Parent = char
-				local weld = Instance.new("WeldConstraint")
-				weld.Part0 = torso
-				weld.Part1 = existing
-				weld.Parent = existing
-			end
-			existing.Size = torso.Size * S.HitboxSize
-			existing.CFrame = torso.CFrame
-			existing.Transparency = S.HitboxShowBox and 0.6 or 1
-		elseif existing then
-			existing:Destroy()
-		end
-	end
-end
-
-local function removeHitboxFromPlayer(plr)
-	if not plr or plr == player then return end
-	local char = plr.Character
-	if not char then return end
-	local hbHead = char:FindFirstChild("OgdeHitbox_Head")
-	local hbBody = char:FindFirstChild("OgdeHitbox_Body")
-	if hbHead then hbHead:Destroy() end
-	if hbBody then hbBody:Destroy() end
-end
-
--- ✅ REACH
 local function applyReach(char)
 	if not char then return end
 	for _, tool in ipairs(char:GetChildren()) do
@@ -2560,22 +2669,6 @@ RunService.Heartbeat:Connect(function(dt)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	
-	-- Hitbox Kutusu Güncelle (0.15s throttle)
-	hitboxAccum = hitboxAccum + dt
-	if hitboxAccum >= 0.15 then
-		hitboxAccum = 0
-		if S.HitboxOn then
-			for _, plr in ipairs(Players:GetPlayers()) do
-				if plr ~= player then pcall(applyHitboxToPlayer, plr) end
-			end
-		else
-			for _, plr in ipairs(Players:GetPlayers()) do
-				if plr ~= player then pcall(removeHitboxFromPlayer, plr) end
-			end
-		end
-	end
-	
-	-- Reach Güncelle (0.2s throttle)
 	if os.clock() - reachLastApply > 0.2 and char then
 		reachLastApply = os.clock()
 		if S.ReachOn then pcall(applyReach, char)
@@ -2954,7 +3047,7 @@ _G.OgdeCleanup = function()
 	pcall(function() RunService:UnbindFromRenderStep("OgdeNoRecoil") end)
 	pcall(function() RunService:UnbindFromRenderStep("OgdeSilentAim") end)
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player then pcall(removeHitboxFromPlayer, plr) end
+		if plr ~= player then pcall(stopHitboxMenu) end
 	end
 	local char = player.Character
 	if char then pcall(removeReach, char) end
@@ -2981,8 +3074,9 @@ _G.OgdeCleanup = function()
 	if gui then gui:Destroy() end
 	if espGui then espGui:Destroy() end
 	if annGui then annGui:Destroy() end
+	if hitboxMenuGui then hitboxMenuGui:Destroy() end
 	pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true) end)
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
-print("[Ogde] ✅ Görsel Hitbox Kutusu hazır!")
+print("[Ogde] ✅ Hitbox ve Tıklama Sorunu Düzeltildi!")
