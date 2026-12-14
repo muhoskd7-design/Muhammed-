@@ -1,0 +1,2146 @@
+-- GODTEAM Ana Menü + Sol Ayar Paneli + Pembe "Menü" Tuşu
+-- 1: Görünmezlik | 2: Silent Aim | 3: Hitbox | 4: Oto Silah Kap (0.1s) | 5: ESP | 6: iPad View | 7: Gece Görüşü | 8: Auto Coin (MM2) | 9: Bıçak Hitbox
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Stats = game:GetService("Stats")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local isMenuOpen = false
+local activeSideRow = nil
+local rebuildSidePanel = nil
+
+-- 1. Özellik: Görünmezlik
+local isUnderground = false
+local sinkDepth = 3.0
+local camHeight = 4.2
+local autoNoclip = true
+local conn = nil
+local lastSafeY = nil
+
+-- 2. Özellik: Silent Aim
+local silentAimEnabled = false
+local mm2SilentMode = false
+local currentPingMs = 60
+local computedLagLead = 0.14
+local maxDistance = 350
+local targetTeammates = false
+local ignoreWalls = true
+local wallbangEnabled = false
+local predictionEnabled = true
+local predictionAmount = 0.14
+local fovRadius = 110
+local fovColor = Color3.fromRGB(165, 65, 255)
+local fovColorName = "Mor"
+local currentSilentTarget = nil
+local currentAimPoint = nil
+local isTargetLockedAndReady = false
+local lastVelocityMap = {}
+
+-- 3. Özellik: Hitbox
+local hitboxEnabled = false
+local hitboxSize = 12
+local hitboxTransparency = 65
+local hitboxColor = Color3.fromRGB(165, 65, 255)
+local hitboxColorName = "Mor"
+local originalHitboxData = {}
+
+-- 4. Özellik: MM2 Düşen Silahı Kap ve 0.1s Sonra Geri Dön (+ Katilken Almama)
+local autoGrabGunEnabled = false
+local skipGunWhenMurderer = true
+local isGrabbingGun = false
+local grabReturnDelay = 0.1
+
+-- 5. Özellik: ESP
+local espEnabled = false
+local espShowTeammates = false
+local espMm2Roles = false
+local espMaxDistance = 450
+local espColor = Color3.fromRGB(245, 245, 255)
+local espColorName = "Beyaz"
+local espFrames = {}
+
+-- 6. Özellik: iPad View
+local ipadViewEnabled = false
+local ipadFov = 95
+local defaultFov = Camera and Camera.FieldOfView or 70
+
+-- 7. Özellik: Gece Görüşü
+local nightVisionEnabled = false
+local nightVisionBoost = 2.5
+local savedLighting = nil
+
+-- 8. Özellik: Auto Coin (MM2 - TP & Uçarak + Coin ESP & Uzaklık)
+local autoCoinEnabled = false
+local coinMode = "Uçarak"
+local coinFlySpeed = 32
+local coinTpDelay = 0.25
+local coinShowEsp = true
+local lastCoinTpTime = 0
+local coinEspBillboards = {}
+local isFlyingToCoin = false
+local coinFlyBV = nil
+local coinFlyBG = nil
+
+-- 9. Özellik: MM2 Bıçak Fırlatma Hitbox'u
+local knifeHitboxEnabled = false
+local knifeHitboxSize = 14
+local knifeHitboxTransparency = 65
+local knifeHitboxColor = Color3.fromRGB(255, 65, 180)
+local knifeHitboxColorName = "Pembe"
+local originalKnifeHitboxData = {}
+
+local PALETTE_COLORS = {
+	{ name = "Mor", color = Color3.fromRGB(165, 65, 255) },
+	{ name = "Pembe", color = Color3.fromRGB(255, 65, 180) },
+	{ name = "Mavi", color = Color3.fromRGB(45, 165, 255) },
+	{ name = "Yeşil", color = Color3.fromRGB(50, 215, 110) },
+	{ name = "Kırmızı", color = Color3.fromRGB(235, 55, 75) },
+	{ name = "Beyaz", color = Color3.fromRGB(245, 245, 255) },
+}
+
+local MAIN_W, MAIN_H = 136, 320
+local SIDE_W, SIDE_H = 186, 320
+local GAP = 6
+
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+if PlayerGui:FindFirstChild("GodteamHubMain") then
+	PlayerGui.GodteamHubMain:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "GodteamHubMain"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 2000
+ScreenGui.Parent = PlayerGui
+
+-- ESP Katmanı
+local EspLayer = Instance.new("Frame")
+EspLayer.Name = "EspLayer"
+EspLayer.Size = UDim2.new(1, 0, 1, 0)
+EspLayer.BackgroundTransparency = 1
+EspLayer.ZIndex = 1
+EspLayer.Parent = ScreenGui
+
+-- Yanda Pembe "Menü" Tuşu
+local PinkMenuBtn = Instance.new("TextButton")
+PinkMenuBtn.Name = "PinkMenuBtn"
+PinkMenuBtn.Size = UDim2.new(0, 66, 0, 28)
+PinkMenuBtn.Position = UDim2.new(0.84, 0, 0.03, 0)
+PinkMenuBtn.BackgroundColor3 = Color3.fromRGB(235, 55, 165)
+PinkMenuBtn.Text = "Menü"
+PinkMenuBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+PinkMenuBtn.Font = Enum.Font.GothamBold
+PinkMenuBtn.TextSize = 12
+PinkMenuBtn.ZIndex = 30
+PinkMenuBtn.Parent = ScreenGui
+Instance.new("UICorner", PinkMenuBtn).CornerRadius = UDim.new(0, 8)
+
+local PinkStroke = Instance.new("UIStroke", PinkMenuBtn)
+PinkStroke.Color = Color3.fromRGB(255, 150, 215)
+PinkStroke.Thickness = 1.4
+
+-- FOV Halkası
+local FovCircle = Instance.new("Frame")
+FovCircle.Name = "FovCircle"
+FovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+FovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+FovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+FovCircle.BackgroundTransparency = 1
+FovCircle.Visible = false
+FovCircle.ZIndex = 2
+FovCircle.Parent = ScreenGui
+Instance.new("UICorner", FovCircle).CornerRadius = UDim.new(1, 0)
+
+local FovStroke = Instance.new("UIStroke", FovCircle)
+FovStroke.Color = fovColor
+FovStroke.Thickness = 1.6
+FovStroke.Transparency = 0.2
+
+local function updateFovVisual()
+	Camera = Workspace.CurrentCamera
+	if Camera then
+		FovCircle.Position = UDim2.new(0, Camera.ViewportSize.X / 2, 0, Camera.ViewportSize.Y / 2)
+	end
+	FovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+	FovStroke.Color = fovColor
+	FovCircle.Visible = silentAimEnabled
+end
+
+-- 1. GÖRÜNMEZLİK FONKSİYONLARI
+local function getFloorY(pos)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	if LocalPlayer.Character then
+		params.FilterDescendantsInstances = {LocalPlayer.Character}
+	end
+	local originY = lastSafeY and (lastSafeY + 14) or (pos.Y + 14)
+	local result = Workspace:Raycast(Vector3.new(pos.X, originY, pos.Z), Vector3.new(0, -50, 0), params)
+	if result then
+		return result.Position.Y
+	end
+	return nil
+end
+
+local function resetCameraOffset()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.CameraOffset = Vector3.zero
+	end
+end
+
+local function restoreCollisions()
+	local char = LocalPlayer.Character
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+			part.CanCollide = true
+		end
+	end
+end
+
+local function popUpToSurface()
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not root then return end
+
+	lastSafeY = nil
+	resetCameraOffset()
+	restoreCollisions()
+
+	local floorY = getFloorY(root.Position)
+	local _, yaw, _ = root.CFrame:ToOrientation()
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+
+	if floorY then
+		root.CFrame = CFrame.new(root.Position.X, floorY + 3.2, root.Position.Z) * CFrame.Angles(0, yaw, 0)
+	else
+		root.CFrame = CFrame.new(root.Position.X, root.Position.Y + 6, root.Position.Z) * CFrame.Angles(0, yaw, 0)
+	end
+
+	if hum then
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+local function updateUndergroundLoop()
+	if conn then
+		conn:Disconnect()
+		conn = nil
+	end
+	if not isUnderground then
+		lastSafeY = nil
+		resetCameraOffset()
+		return
+	end
+
+	conn = RunService.RenderStepped:Connect(function()
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not char or not hum or not root then return end
+
+		if autoNoclip then
+			for _, part in ipairs(char:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+				end
+			end
+		end
+
+		local floorY = getFloorY(root.Position)
+		if floorY then
+			local _, yaw, _ = root.CFrame:ToOrientation()
+			local targetY = floorY - sinkDepth
+			lastSafeY = targetY
+
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = CFrame.new(root.Position.X, targetY, root.Position.Z) * CFrame.Angles(0, yaw, 0)
+
+			local camTopY = (floorY + camHeight) - targetY
+			hum.CameraOffset = Vector3.new(0, camTopY, 0)
+		elseif lastSafeY then
+			local _, yaw, _ = root.CFrame:ToOrientation()
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = CFrame.new(root.Position.X, lastSafeY, root.Position.Z) * CFrame.Angles(0, yaw, 0)
+		end
+	end)
+end
+
+-- 2. SİLENT AIM FONKSİYONLARI
+local function isTeammate(plr)
+	if not LocalPlayer.Team or not plr.Team then
+		return false
+	end
+	return LocalPlayer.Team == plr.Team
+end
+
+local function measureGamePingMs()
+	local ms = nil
+	pcall(function()
+		if LocalPlayer.GetNetworkPing then
+			local pingSec = LocalPlayer:GetNetworkPing()
+			if type(pingSec) == "number" and pingSec > 0 and pingSec < 5 then
+				ms = pingSec * 1000
+			end
+		end
+	end)
+
+	if not ms then
+		pcall(function()
+			local netItem = Stats:FindFirstChild("Network")
+				and Stats.Network:FindFirstChild("ServerStatsItem")
+				and Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+			if netItem and type(netItem:GetValue()) == "number" then
+				ms = netItem:GetValue()
+			end
+		end)
+	end
+
+	if not ms or ms <= 0 then
+		ms = currentPingMs or 60
+	end
+
+	return math.clamp(ms, 10, 999)
+end
+
+local function isPlayerMurderer(plr, char)
+	if not plr then return false end
+	local function hasKnife(container)
+		if not container then return false end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") or item:IsA("Model") then
+				local n = string.lower(item.Name)
+				if n == "knife" or string.find(n, "knife") then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local backpack = plr:FindFirstChildOfClass("Backpack")
+	return hasKnife(char) or hasKnife(backpack)
+end
+
+local function isVisibleFromCamera(targetPart)
+	if wallbangEnabled or not ignoreWalls then
+		return true
+	end
+
+	local origin = Camera.CFrame.Position
+	local direction = targetPart.Position - origin
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local filter = {}
+	if LocalPlayer.Character then table.insert(filter, LocalPlayer.Character) end
+	if targetPart.Parent then table.insert(filter, targetPart.Parent) end
+	params.FilterDescendantsInstances = filter
+
+	local result = Workspace:Raycast(origin, direction, params)
+	if result then
+		return false
+	end
+	return true
+end
+
+local function computePredictedPoint(targetPart, char, hum, distMeters, dt)
+	local basePos = targetPart.Position
+	if not predictionEnabled and not mm2SilentMode then
+		return basePos
+	end
+
+	local activeLead = predictionAmount
+	if mm2SilentMode then
+		currentPingMs = measureGamePingMs()
+		local pingSec = currentPingMs / 1000
+		local travelSec = math.clamp((distMeters or 20) / 145, 0.015, 0.14)
+		computedLagLead = math.clamp(pingSec + travelSec, 0.03, 0.50)
+		activeLead = computedLagLead
+	end
+
+	if activeLead <= 0 then
+		return basePos
+	end
+
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local vel = root and root.AssemblyLinearVelocity or Vector3.zero
+
+	local prevVel = char and lastVelocityMap[char]
+	local accel = Vector3.zero
+	if prevVel and dt and dt > 0.0001 then
+		accel = (vel - prevVel) / dt
+	end
+	if char then
+		lastVelocityMap[char] = vel
+	end
+
+	if hum and hum.MoveDirection.Magnitude > 0.05 then
+		local moveVel = hum.MoveDirection * hum.WalkSpeed
+		vel = Vector3.new(
+			math.abs(vel.X) > 0.15 and vel.X or moveVel.X,
+			vel.Y,
+			math.abs(vel.Z) > 0.15 and vel.Z or moveVel.Z
+		)
+	end
+
+	local isAirborne = hum and (hum:GetState() == Enum.HumanoidStateType.Freefall or hum:GetState() == Enum.HumanoidStateType.Jumping or math.abs(vel.Y) > 2.5)
+	local predicted = basePos + (vel * activeLead)
+
+	if isAirborne then
+		local g = Workspace.Gravity or 196.2
+		local airOffsetY = (vel.Y * activeLead) - (0.5 * g * activeLead * activeLead)
+		predicted = Vector3.new(
+			basePos.X + (vel.X * activeLead) + (0.25 * accel.X * activeLead * activeLead),
+			basePos.Y + airOffsetY * 0.65,
+			basePos.Z + (vel.Z * activeLead) + (0.25 * accel.Z * activeLead * activeLead)
+		)
+	end
+
+	return predicted
+end
+
+local function getSilentAimTarget(dt)
+	Camera = Workspace.CurrentCamera
+	local char = LocalPlayer.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	if not Camera or not myRoot then return nil, nil, false end
+
+	local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+	local bestPart = nil
+	local bestPoint = nil
+	local bestScore = math.huge
+	local lockedReady = false
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			if not targetTeammates and isTeammate(plr) then
+				continue
+			end
+
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local isMurderer = isPlayerMurderer(plr, plr.Character)
+
+			if mm2SilentMode and not isMurderer then
+				continue
+			end
+
+			local aimPart = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and aimPart then
+				local worldDist = (aimPart.Position - myRoot.Position).Magnitude
+				if worldDist <= maxDistance then
+					local predictedPos = computePredictedPoint(aimPart, plr.Character, hum, worldDist, dt)
+					local screenPos, onScreen = Camera:WorldToViewportPoint(predictedPos)
+					if not onScreen then
+						screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+					end
+
+					if onScreen and screenPos.Z > 0 then
+						local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+						local effectiveFov = mm2SilentMode and math.max(fovRadius, 240) or fovRadius
+						if screenDist <= effectiveFov and isVisibleFromCamera(aimPart) then
+							local score = screenDist + (mm2SilentMode and isMurderer and -10000 or 0)
+							if score < bestScore then
+								bestScore = score
+								bestPart = aimPart
+								bestPoint = predictedPos
+								lockedReady = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestPart, bestPoint, lockedReady
+end
+
+pcall(function()
+	if hookmetamethod then
+		local oldNamecall
+		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			if silentAimEnabled and not checkcaller() then
+				if self == Workspace and (method == "Raycast" or method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") then
+					if mm2SilentMode and (not currentSilentTarget or not currentAimPoint or not isTargetLockedAndReady) then
+						local args = { ... }
+						if method == "Raycast" and typeof(args[1]) == "Vector3" then
+							args[2] = Vector3.zero
+							return oldNamecall(self, unpack(args))
+						elseif typeof(args[1]) == "Ray" then
+							local r = args[1]
+							args[1] = Ray.new(r.Origin, r.Direction.Unit * 0.001)
+							return oldNamecall(self, unpack(args))
+						end
+					end
+
+					if currentSilentTarget and currentAimPoint then
+						local args = { ... }
+						if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+							local originPos = args[1]
+							local dirVec = currentAimPoint - originPos
+							if dirVec.Magnitude > 0.001 then
+								local distToTarget = dirVec.Magnitude
+								local rayLen = wallbangEnabled and (distToTarget + 80) or math.max(args[2].Magnitude, distToTarget + 20)
+								args[2] = dirVec.Unit * rayLen
+								if wallbangEnabled and typeof(args[3]) == "RaycastParams" then
+									local p = args[3]
+									p.FilterType = Enum.RaycastFilterType.Include
+									p.FilterDescendantsInstances = { currentSilentTarget.Parent }
+								end
+								return oldNamecall(self, unpack(args))
+							end
+						elseif typeof(args[1]) == "Ray" then
+							local r = args[1]
+							local dirVec = currentAimPoint - r.Origin
+							if dirVec.Magnitude > 0.001 then
+								local distToTarget = dirVec.Magnitude
+								local rayLen = wallbangEnabled and (distToTarget + 80) or math.max(r.Direction.Magnitude, distToTarget + 20)
+								args[1] = Ray.new(r.Origin, dirVec.Unit * rayLen)
+								if wallbangEnabled and method == "FindPartOnRayWithWhitelist" and typeof(args[3]) == "table" then
+									args[3] = { currentSilentTarget.Parent }
+								end
+								return oldNamecall(self, unpack(args))
+							end
+						end
+					end
+				end
+			end
+			return oldNamecall(self, ...)
+		end)
+	end
+end)
+
+-- 3. HİTBOX FONKSİYONLARI
+local function restoreSingleHitbox(part)
+	local data = originalHitboxData[part]
+	if data and part and part.Parent then
+		part.Size = data.Size
+		part.Transparency = data.Transparency
+		part.Color = data.Color
+		part.Material = data.Material
+		part.CanCollide = data.CanCollide
+	end
+	originalHitboxData[part] = nil
+end
+
+local function restoreAllHitboxes()
+	for part in pairs(originalHitboxData) do
+		restoreSingleHitbox(part)
+	end
+end
+
+local function applyHitboxes()
+	if not hitboxEnabled then
+		restoreAllHitboxes()
+		return
+	end
+
+	local transValue = math.clamp(hitboxTransparency / 100, 0, 1)
+	local sizeVec = Vector3.new(hitboxSize, hitboxSize, hitboxSize)
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			if not targetTeammates and isTeammate(plr) then
+				continue
+			end
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and root and root:IsA("BasePart") then
+				if not originalHitboxData[root] then
+					originalHitboxData[root] = {
+						Size = root.Size,
+						Transparency = root.Transparency,
+						Color = root.Color,
+						Material = root.Material,
+						CanCollide = root.CanCollide,
+					}
+				end
+				root.Size = sizeVec
+				root.Transparency = transValue
+				root.Color = hitboxColor
+				root.Material = Enum.Material.SmoothPlastic
+				root.CanCollide = false
+			end
+		end
+	end
+end
+
+-- 4. MM2 DÜŞEN SİLAHI BUL, ANINDA AL VE 0.1 SANİYEDE GERİ DÖN
+local function shouldSkipGunGrab()
+	if not skipGunWhenMurderer then
+		return false
+	end
+	return isPlayerMurderer(LocalPlayer, LocalPlayer.Character)
+end
+
+local function findDroppedGunPart()
+	local directDrop = Workspace:FindFirstChild("GunDrop", true)
+	if directDrop then
+		if directDrop:IsA("BasePart") then
+			return directDrop
+		elseif directDrop:IsA("Model") then
+			return directDrop.PrimaryPart or directDrop:FindFirstChildWhichIsA("BasePart", true)
+		end
+	end
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			local n = string.lower(obj.Name)
+			if string.find(n, "gundrop") or (n == "handle" and obj.Parent and string.find(string.lower(obj.Parent.Name), "gun")) then
+				local modelParent = obj:FindFirstAncestorOfClass("Model")
+				if not obj:FindFirstAncestorOfClass("Tool") and not (modelParent and modelParent:FindFirstChildOfClass("Humanoid")) then
+					return obj
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function grabGunAndReturn()
+	if isGrabbingGun or shouldSkipGunGrab() then return end
+	local gunPart = findDroppedGunPart()
+	if not gunPart then return end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not char or not root then return end
+
+	isGrabbingGun = true
+	local returnCFrame = root.CFrame
+
+	pcall(function()
+		if shouldSkipGunGrab() then return end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = gunPart.CFrame + Vector3.new(0, 1.2, 0)
+
+		if firetouchinterest then
+			firetouchinterest(root, gunPart, 0)
+			firetouchinterest(root, gunPart, 1)
+		end
+
+		task.wait(grabReturnDelay)
+
+		local freshRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if freshRoot then
+			freshRoot.AssemblyLinearVelocity = Vector3.zero
+			freshRoot.AssemblyAngularVelocity = Vector3.zero
+			freshRoot.CFrame = returnCFrame
+		end
+	end)
+
+	isGrabbingGun = false
+end
+
+-- 5. ESP
+local COLOR_INNOCENT = Color3.fromRGB(50, 215, 110)
+local COLOR_MURDERER = Color3.fromRGB(235, 55, 75)
+local COLOR_SHERIFF  = Color3.fromRGB(45, 165, 255)
+
+local function getMm2RoleColor(plr, char, hum)
+	if not hum or hum.Health <= 0 or not char then
+		return COLOR_INNOCENT
+	end
+
+	local function hasItem(container, kind)
+		if not container then return false end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") or item:IsA("Model") then
+				local n = string.lower(item.Name)
+				if kind == "knife" then
+					if n == "knife" or string.find(n, "knife") then
+						return true
+					end
+				elseif kind == "gun" then
+					if n == "gun" or n == "revolver" or string.find(n, "gun") or string.find(n, "revolver") then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local backpack = plr:FindFirstChildOfClass("Backpack")
+	if hasItem(char, "knife") or hasItem(backpack, "knife") then
+		return COLOR_MURDERER
+	end
+	if hasItem(char, "gun") or hasItem(backpack, "gun") then
+		return COLOR_SHERIFF
+	end
+	return COLOR_INNOCENT
+end
+
+local function getOrCreateEspBox(plr)
+	if espFrames[plr] then
+		return espFrames[plr]
+	end
+
+	local box = Instance.new("Frame")
+	box.Name = "EspBox_" .. plr.Name
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box.Visible = false
+	box.ZIndex = 1
+	box.Parent = EspLayer
+
+	local stroke = Instance.new("UIStroke", box)
+	stroke.Color = espColor
+	stroke.Thickness = 1.2
+
+	local hpBack = Instance.new("Frame")
+	hpBack.Name = "HpBack"
+	hpBack.Size = UDim2.new(0, 2, 1, 0)
+	hpBack.Position = UDim2.new(0, -4, 0, 0)
+	hpBack.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+	hpBack.BorderSizePixel = 0
+	hpBack.ZIndex = 1
+	hpBack.Parent = box
+
+	local hpFill = Instance.new("Frame")
+	hpFill.Name = "HpFill"
+	hpFill.AnchorPoint = Vector2.new(0, 1)
+	hpFill.Position = UDim2.new(0, 0, 1, 0)
+	hpFill.Size = UDim2.new(1, 0, 1, 0)
+	hpFill.BackgroundColor3 = Color3.fromRGB(45, 225, 95)
+	hpFill.BorderSizePixel = 0
+	hpFill.ZIndex = 2
+	hpFill.Parent = hpBack
+
+	local data = { box = box, stroke = stroke, hpFill = hpFill }
+	espFrames[plr] = data
+	return data
+end
+
+local function clearAllEspBoxes()
+	for plr, data in pairs(espFrames) do
+		if data and data.box then
+			data.box:Destroy()
+		end
+		espFrames[plr] = nil
+	end
+end
+
+local function updateEspBoxes()
+	if not espEnabled then
+		for _, data in pairs(espFrames) do
+			if data and data.box then
+				data.box.Visible = false
+			end
+		end
+		return
+	end
+
+	Camera = Workspace.CurrentCamera
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not Camera or not myRoot then return end
+
+	local vpW = Camera.ViewportSize.X
+	local vpH = Camera.ViewportSize.Y
+
+	for plr, data in pairs(espFrames) do
+		if not plr.Parent or plr == LocalPlayer then
+			if data.box then data.box:Destroy() end
+			espFrames[plr] = nil
+		end
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local data = getOrCreateEspBox(plr)
+
+			if not espShowTeammates and isTeammate(plr) then
+				data.box.Visible = false
+				continue
+			end
+
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local head = char and char:FindFirstChild("Head")
+
+			if char and hum and hum.Health > 0 and root and head then
+				local dist = (root.Position - myRoot.Position).Magnitude
+				if dist <= espMaxDistance then
+					local topWorld = head.Position + Vector3.new(0, 0.55, 0)
+					local botWorld = root.Position - Vector3.new(0, 2.75, 0)
+
+					local topPos, topOn = Camera:WorldToViewportPoint(topWorld)
+					local botPos, botOn = Camera:WorldToViewportPoint(botWorld)
+
+					if topOn and botOn and topPos.Z > 0 and botPos.Z > 0 then
+						local rawH = math.abs(botPos.Y - topPos.Y)
+						local h = math.clamp(rawH * 0.88, 8, vpH * 0.65)
+						local w = h * 0.42
+						local cx = math.clamp((topPos.X + botPos.X) * 0.5, w * 0.5 + 8, vpW - w * 0.5 - 8)
+						local topY = math.clamp(math.min(topPos.Y, botPos.Y) + (rawH - h) * 0.5, 4, vpH - h - 4)
+
+						local activeBoxColor = espMm2Roles and getMm2RoleColor(plr, char, hum) or espColor
+
+						data.box.Position = UDim2.new(0, cx - w * 0.5, 0, topY)
+						data.box.Size = UDim2.new(0, w, 0, h)
+						data.stroke.Color = activeBoxColor
+
+						local hpRatio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+						data.hpFill.Size = UDim2.new(1, 0, hpRatio, 0)
+						data.box.Visible = true
+					else
+						data.box.Visible = false
+					end
+				else
+					data.box.Visible = false
+				end
+			else
+				data.box.Visible = false
+			end
+		end
+	end
+end
+
+-- 6. IPAD VIEW FONKSİYONLARI
+local function updateIpadView()
+	Camera = Workspace.CurrentCamera
+	if not Camera then return end
+	if ipadViewEnabled then
+		Camera.FieldOfView = ipadFov
+	elseif Camera.FieldOfView ~= defaultFov then
+		Camera.FieldOfView = defaultFov
+	end
+end
+
+-- 7. GECE GÖRÜŞÜ FONKSİYONLARI
+local function applyNightVision(enabled)
+	pcall(function()
+		if enabled then
+			if not savedLighting then
+				savedLighting = {
+					Brightness = Lighting.Brightness,
+					Ambient = Lighting.Ambient,
+					OutdoorAmbient = Lighting.OutdoorAmbient,
+					GlobalShadows = Lighting.GlobalShadows,
+					FogEnd = Lighting.FogEnd,
+				}
+			end
+			Lighting.GlobalShadows = false
+			Lighting.Brightness = math.max(1.5, nightVisionBoost)
+			local boostVal = math.clamp(math.floor(95 + nightVisionBoost * 45), 95, 255)
+			Lighting.Ambient = Color3.fromRGB(boostVal, boostVal, boostVal)
+			Lighting.OutdoorAmbient = Color3.fromRGB(boostVal, boostVal, boostVal)
+			Lighting.FogEnd = 100000
+		elseif savedLighting then
+			Lighting.GlobalShadows = savedLighting.GlobalShadows
+			Lighting.Brightness = savedLighting.Brightness
+			Lighting.Ambient = savedLighting.Ambient
+			Lighting.OutdoorAmbient = savedLighting.OutdoorAmbient
+			Lighting.FogEnd = savedLighting.FogEnd
+		end
+	end)
+end
+
+-- 8. AUTO COIN (MM2 - TP & UÇARAK + COİN ESP & UZAKLIK)
+local function ensureCoinFlyBV(root)
+	if coinFlyBV and coinFlyBV.Parent == root then
+		return coinFlyBV
+	end
+	if coinFlyBV then pcall(function() coinFlyBV:Destroy() end) end
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "GodteamCoinFlyBV"
+	bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+	bv.Velocity = Vector3.zero
+	bv.P = 12500
+	bv.Parent = root
+	coinFlyBV = bv
+	return bv
+end
+
+local function ensureCoinFlyBG(root)
+	if coinFlyBG and coinFlyBG.Parent == root then
+		return coinFlyBG
+	end
+	if coinFlyBG then pcall(function() coinFlyBG:Destroy() end) end
+	local bg = Instance.new("BodyGyro")
+	bg.Name = "GodteamCoinFlyBG"
+	bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+	bg.P = 15000
+	bg.D = 500
+	bg.CFrame = root.CFrame
+	bg.Parent = root
+	coinFlyBG = bg
+	return bg
+end
+
+local function stopCoinFlight()
+	local wasActive = isFlyingToCoin or coinFlyBV ~= nil or coinFlyBG ~= nil
+	if coinFlyBV then
+		pcall(function() coinFlyBV:Destroy() end)
+		coinFlyBV = nil
+	end
+	if coinFlyBG then
+		pcall(function() coinFlyBG:Destroy() end)
+		coinFlyBG = nil
+	end
+	isFlyingToCoin = false
+
+	if not wasActive then return end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if root then
+		for _, child in ipairs(root:GetChildren()) do
+			if child.Name == "GodteamCoinFlyBV" or child.Name == "GodteamCoinFlyBG" then
+				pcall(function() child:Destroy() end)
+			end
+		end
+		root.Anchored = false
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+	if hum then
+		hum.PlatformStand = false
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+	if not isUnderground then
+		restoreCollisions()
+	end
+end
+
+local function findAllMm2Coins()
+	local coins = {}
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and obj.Parent and obj.Transparency < 1 then
+			local n = string.lower(obj.Name)
+			local pName = string.lower(obj.Parent.Name)
+			local isCoinName = (n == "coin" or n == "coin_server" or string.find(n, "coin") ~= nil)
+			local isCoinContainer = (pName == "coincontainer" or string.find(pName, "coincontainer") ~= nil)
+			if (isCoinName or isCoinContainer) and string.find(pName, "gui") == nil and string.find(pName, "ui") == nil then
+				if root then
+					local d = (obj.Position - root.Position).Magnitude
+					if d <= 300 then
+						table.insert(coins, obj)
+					end
+				else
+					table.insert(coins, obj)
+				end
+			end
+		end
+	end
+	return coins
+end
+
+local function clearCoinEsp()
+	for part, gui in pairs(coinEspBillboards) do
+		if gui then
+			gui:Destroy()
+		end
+		coinEspBillboards[part] = nil
+	end
+end
+
+local function isAnotherPlayerAboutToTakeCoin(coin, myDist)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			local pChar = plr.Character
+			local pRoot = pChar and pChar:FindFirstChild("HumanoidRootPart")
+			local pHum = pChar and pChar:FindFirstChildOfClass("Humanoid")
+			if pRoot and pHum and pHum.Health > 0 then
+				local otherDist = (coin.Position - pRoot.Position).Magnitude
+				if otherDist < 7 and otherDist < (myDist - 3) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function updateCoinEspAndFarm(dt)
+	if not autoCoinEnabled then
+		stopCoinFlight()
+		return
+	end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	local coins = findAllMm2Coins()
+	local validSet = {}
+	local nearestCoin = nil
+	local nearestDist = math.huge
+
+	for _, coin in ipairs(coins) do
+		if coin and coin.Parent then
+			validSet[coin] = true
+			local dist = root and (coin.Position - root.Position).Magnitude or 0
+
+			local skipThisCoin = false
+			if coinMode == "Uçarak" and root then
+				skipThisCoin = isAnotherPlayerAboutToTakeCoin(coin, dist)
+			end
+
+			if root and not skipThisCoin and dist < nearestDist then
+				nearestDist = dist
+				nearestCoin = coin
+			end
+
+			if coinShowEsp then
+				local bb = coinEspBillboards[coin]
+				if not bb or not bb.Parent then
+					bb = Instance.new("BillboardGui")
+					bb.Name = "GodteamCoinEsp"
+					bb.Size = UDim2.new(0, 74, 0, 26)
+					bb.StudsOffset = Vector3.new(0, 1.8, 0)
+					bb.AlwaysOnTop = true
+					bb.Parent = coin
+
+					local txt = Instance.new("TextLabel")
+					txt.Name = "Info"
+					txt.Size = UDim2.new(1, 0, 1, 0)
+					txt.BackgroundTransparency = 1
+					txt.TextColor3 = Color3.fromRGB(255, 220, 45)
+					txt.TextStrokeTransparency = 0.25
+					txt.Font = Enum.Font.GothamBold
+					txt.TextSize = 11
+					txt.Parent = bb
+
+					coinEspBillboards[coin] = bb
+				end
+				local lbl = bb:FindFirstChild("Info")
+				if lbl then
+					lbl.Text = string.format("● COIN\n%dm", math.floor(dist + 0.5))
+				end
+			end
+		end
+	end
+
+	for part, bb in pairs(coinEspBillboards) do
+		if not coinShowEsp or not validSet[part] or not part.Parent then
+			if bb then bb:Destroy() end
+			coinEspBillboards[part] = nil
+		end
+	end
+
+	if not root or not nearestCoin then
+		stopCoinFlight()
+		return
+	end
+
+	if char then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+
+	if coinMode == "TP" then
+		stopCoinFlight()
+		local now = tick()
+		if now - lastCoinTpTime >= coinTpDelay then
+			lastCoinTpTime = now
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = nearestCoin.CFrame
+			if firetouchinterest then
+				pcall(function()
+					firetouchinterest(root, nearestCoin, 0)
+					firetouchinterest(root, nearestCoin, 1)
+				end)
+			end
+		end
+	else
+		local targetPos = nearestCoin.Position
+		local delta = targetPos - root.Position
+		local dist = delta.Magnitude
+
+		if hum then
+			hum.PlatformStand = true
+		end
+		isFlyingToCoin = true
+
+		local bv = ensureCoinFlyBV(root)
+		local bg = ensureCoinFlyBG(root)
+
+		if dist > 0.6 then
+			local dir = delta.Unit
+			local speed = coinFlySpeed
+			if dist < 5 then
+				speed = math.clamp(dist * 6, 8, coinFlySpeed)
+			end
+			bv.Velocity = dir * speed
+		else
+			bv.Velocity = Vector3.zero
+			root.CFrame = CFrame.new(targetPos) * (root.CFrame - root.CFrame.Position)
+			if firetouchinterest then
+				pcall(function()
+					firetouchinterest(root, nearestCoin, 0)
+					firetouchinterest(root, nearestCoin, 1)
+				end)
+			end
+		end
+
+		local flatTarget = Vector3.new(targetPos.X, root.Position.Y, targetPos.Z)
+		if (flatTarget - root.Position).Magnitude > 0.05 then
+			bg.CFrame = CFrame.lookAt(root.Position, flatTarget)
+		else
+			local _, yaw, _ = root.CFrame:ToOrientation()
+			bg.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+		end
+	end
+end
+
+-- 9. MM2 BIÇAK FIRLATMA HİTBOX'U
+local function isThrownKnifePart(obj)
+	if not obj:IsA("BasePart") then return false end
+	local myChar = LocalPlayer.Character
+	if myChar and obj:IsDescendantOf(myChar) then
+		return false
+	end
+
+	local charModel = obj:FindFirstAncestorOfClass("Model")
+	if charModel and charModel:FindFirstChildOfClass("Humanoid") then
+		return false
+	end
+
+	local nameLower = string.lower(obj.Name)
+	local parentLower = obj.Parent and string.lower(obj.Parent.Name) or ""
+
+	if string.find(nameLower, "knife") or string.find(nameLower, "throwing") or string.find(nameLower, "dagger") or string.find(nameLower, "blade") then
+		return true
+	end
+	if string.find(parentLower, "knife") or string.find(parentLower, "throwing") or string.find(parentLower, "dagger") then
+		return true
+	end
+
+	if not obj:FindFirstAncestorOfClass("Tool") and not obj:FindFirstAncestorOfClass("Backpack") then
+		if nameLower == "handle" or nameLower == "hitbox" or nameLower == "part" or nameLower == "meshpart" then
+			if obj:FindFirstChildOfClass("TouchTransmitter") or obj:FindFirstChildOfClass("BodyVelocity") or obj:FindFirstChildOfClass("LinearVelocity") or obj:FindFirstChildOfClass("VectorForce") or obj:FindFirstChildOfClass("Attachment") then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+local function restoreSingleKnifeHitbox(part)
+	local data = originalKnifeHitboxData[part]
+	if data and part and part.Parent then
+		pcall(function()
+			part.Size = data.Size
+			part.Transparency = data.Transparency
+			part.Color = data.Color
+			part.Material = data.Material
+			part.CanCollide = data.CanCollide
+		end)
+	end
+	originalKnifeHitboxData[part] = nil
+end
+
+local function restoreAllKnifeHitboxes()
+	for part in pairs(originalKnifeHitboxData) do
+		restoreSingleKnifeHitbox(part)
+	end
+end
+
+local function applyKnifeHitboxes()
+	if not knifeHitboxEnabled then
+		restoreAllKnifeHitboxes()
+		return
+	end
+
+	for part in pairs(originalKnifeHitboxData) do
+		if not part or not part.Parent or not part:IsDescendantOf(Workspace) then
+			originalKnifeHitboxData[part] = nil
+		end
+	end
+
+	local transValue = math.clamp(knifeHitboxTransparency / 100, 0, 1)
+	local sizeVec = Vector3.new(knifeHitboxSize, knifeHitboxSize, knifeHitboxSize)
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if isThrownKnifePart(obj) then
+			pcall(function()
+				if not originalKnifeHitboxData[obj] then
+					originalKnifeHitboxData[obj] = {
+						Size = obj.Size,
+						Transparency = obj.Transparency,
+						Color = obj.Color,
+						Material = obj.Material,
+						CanCollide = obj.CanCollide,
+					}
+				end
+				obj.Size = sizeVec
+				obj.Transparency = transValue
+				obj.Color = knifeHitboxColor
+				obj.Material = Enum.Material.SmoothPlastic
+				obj.CanCollide = false
+			end)
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(plr)
+	local data = espFrames[plr]
+	if data and data.box then
+		data.box:Destroy()
+	end
+	espFrames[plr] = nil
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	updateFovVisual()
+	updateIpadView()
+
+	if nightVisionEnabled then
+		applyNightVision(true)
+	end
+
+	if silentAimEnabled then
+		currentSilentTarget, currentAimPoint, isTargetLockedAndReady = getSilentAimTarget(dt)
+		_G.GodteamSilentTarget = currentSilentTarget
+		_G.GodteamSilentPoint = currentAimPoint
+		_G.GodteamSilentReady = isTargetLockedAndReady
+		_G.GodteamPingMs = currentPingMs
+		_G.GodteamLagLead = computedLagLead
+	else
+		currentSilentTarget = nil
+		currentAimPoint = nil
+		isTargetLockedAndReady = false
+		_G.GodteamSilentTarget = nil
+		_G.GodteamSilentPoint = nil
+		_G.GodteamSilentReady = false
+	end
+
+	if hitboxEnabled then
+		applyHitboxes()
+	end
+
+	if knifeHitboxEnabled then
+		applyKnifeHitboxes()
+	end
+
+	if autoGrabGunEnabled and not isGrabbingGun and not shouldSkipGunGrab() then
+		local gunPart = findDroppedGunPart()
+		if gunPart then
+			task.spawn(grabGunAndReturn)
+		end
+	end
+
+	updateEspBoxes()
+	updateCoinEspAndFarm(dt)
+end)
+
+-- ANA MENÜ
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
+MainFrame.Position = UDim2.new(0.60, 0, 0.5, -MAIN_H / 2)
+MainFrame.BackgroundColor3 = Color3.fromRGB(16, 14, 24)
+MainFrame.BorderSizePixel = 0
+MainFrame.ZIndex = 5
+MainFrame.Visible = false
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+local Stroke = Instance.new("UIStroke", MainFrame)
+Stroke.Color = Color3.fromRGB(165, 65, 255)
+Stroke.Thickness = 2
+
+-- SOL AYAR PANELİ
+local SidePanel = Instance.new("Frame")
+SidePanel.Name = "SidePanel"
+SidePanel.Size = UDim2.new(0, SIDE_W, 0, SIDE_H)
+SidePanel.BackgroundColor3 = Color3.fromRGB(16, 14, 24)
+SidePanel.BorderSizePixel = 0
+SidePanel.ZIndex = 20
+SidePanel.Visible = false
+SidePanel.Parent = ScreenGui
+Instance.new("UICorner", SidePanel).CornerRadius = UDim.new(0, 10)
+
+local SideStroke = Instance.new("UIStroke", SidePanel)
+SideStroke.Color = Color3.fromRGB(165, 65, 255)
+SideStroke.Thickness = 2
+
+local function syncSidePosition()
+	local mainPos = MainFrame.AbsolutePosition
+	local mainSize = MainFrame.AbsoluteSize
+	local targetX = math.max(6, mainPos.X - SIDE_W - GAP)
+	SidePanel.Size = UDim2.new(0, SIDE_W, 0, mainSize.Y)
+	SidePanel.Position = UDim2.new(0, targetX, 0, mainPos.Y)
+end
+
+MainFrame:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncSidePosition)
+MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncSidePosition)
+
+local SideHeader = Instance.new("Frame")
+SideHeader.Size = UDim2.new(1, 0, 0, 34)
+SideHeader.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
+SideHeader.BorderSizePixel = 0
+SideHeader.ZIndex = 21
+SideHeader.Parent = SidePanel
+Instance.new("UICorner", SideHeader).CornerRadius = UDim.new(0, 10)
+
+local SideTitle = Instance.new("TextLabel")
+SideTitle.Size = UDim2.new(1, -34, 1, 0)
+SideTitle.Position = UDim2.new(0, 10, 0, 0)
+SideTitle.BackgroundTransparency = 1
+SideTitle.Text = "AYARLAR"
+SideTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+SideTitle.TextXAlignment = Enum.TextXAlignment.Left
+SideTitle.Font = Enum.Font.GothamBold
+SideTitle.TextSize = 12
+SideTitle.ZIndex = 22
+SideTitle.Parent = SideHeader
+
+local SideCloseBtn = Instance.new("TextButton")
+SideCloseBtn.Size = UDim2.new(0, 22, 0, 22)
+SideCloseBtn.Position = UDim2.new(1, -28, 0.5, -11)
+SideCloseBtn.BackgroundColor3 = Color3.fromRGB(130, 45, 220)
+SideCloseBtn.Text = "×"
+SideCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+SideCloseBtn.Font = Enum.Font.GothamBold
+SideCloseBtn.TextSize = 14
+SideCloseBtn.ZIndex = 25
+SideCloseBtn.Parent = SideHeader
+Instance.new("UICorner", SideCloseBtn).CornerRadius = UDim.new(0, 6)
+
+local SideContent = Instance.new("ScrollingFrame")
+SideContent.Name = "SideContent"
+SideContent.Size = UDim2.new(1, -10, 1, -40)
+SideContent.Position = UDim2.new(0, 5, 0, 37)
+SideContent.BackgroundTransparency = 1
+SideContent.ScrollBarThickness = 3
+SideContent.CanvasSize = UDim2.new(0, 0, 0, 0)
+SideContent.AutomaticCanvasSize = Enum.AutomaticSize.Y
+SideContent.ZIndex = 21
+SideContent.Parent = SidePanel
+
+local SideLayout = Instance.new("UIListLayout")
+SideLayout.Padding = UDim.new(0, 6)
+SideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SideLayout.Parent = SideContent
+
+-- Üst Başlık (GODTEAM)
+local TopBar = Instance.new("Frame")
+TopBar.Name = "TopBar"
+TopBar.Size = UDim2.new(1, 0, 0, 34)
+TopBar.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
+TopBar.BorderSizePixel = 0
+TopBar.ZIndex = 6
+TopBar.Parent = MainFrame
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -16, 1, 0)
+TitleLabel.Position = UDim2.new(0, 10, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "GODTEAM"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Font = Enum.Font.GothamBlack
+TitleLabel.TextSize = 13
+TitleLabel.ZIndex = 7
+TitleLabel.Parent = TopBar
+
+-- Sürükleme
+do
+	local dragging = false
+	local dragStart, startPos
+
+	TitleLabel.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = MainFrame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			MainFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+			syncSidePosition()
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+local RowContainer = Instance.new("Frame")
+RowContainer.Name = "RowContainer"
+RowContainer.Size = UDim2.new(1, -8, 1, -40)
+RowContainer.Position = UDim2.new(0, 4, 0, 37)
+RowContainer.BackgroundTransparency = 1
+RowContainer.ZIndex = 6
+RowContainer.Parent = MainFrame
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Padding = UDim.new(0, 2.5)
+ListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ListLayout.Parent = RowContainer
+
+local function clearSideContent()
+	for _, child in ipairs(SideContent:GetChildren()) do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+end
+
+local function formatSliderVal(val, step)
+	if step < 0.1 then
+		return string.format("%.2f", val)
+	elseif step < 1 then
+		return string.format("%.1f", val)
+	end
+	return tostring(math.floor(val + 0.5))
+end
+
+local function addSliderBox(orderIdx, titleText, minVal, maxVal, currentVal, stepVal, suffix, onChanged)
+	local box = Instance.new("Frame")
+	box.LayoutOrder = orderIdx
+	box.Size = UDim2.new(1, 0, 0, 52)
+	box.BackgroundColor3 = Color3.fromRGB(23, 19, 34)
+	box.BorderSizePixel = 0
+	box.ZIndex = 22
+	box.Parent = SideContent
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+
+	local bStroke = Instance.new("UIStroke", box)
+	bStroke.Color = Color3.fromRGB(145, 55, 235)
+	bStroke.Thickness = 1
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -10, 0, 18)
+	lbl.Position = UDim2.new(0, 5, 0, 2)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titleText .. ": " .. formatSliderVal(currentVal, stepVal) .. (suffix or "")
+	lbl.TextColor3 = Color3.fromRGB(240, 235, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.ZIndex = 23
+	lbl.Parent = box
+
+	local subBtn = Instance.new("TextButton")
+	subBtn.Size = UDim2.new(0, 22, 0, 22)
+	subBtn.Position = UDim2.new(0, 5, 0, 24)
+	subBtn.BackgroundColor3 = Color3.fromRGB(65, 42, 98)
+	subBtn.Text = "-"
+	subBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	subBtn.Font = Enum.Font.GothamBold
+	subBtn.TextSize = 13
+	subBtn.ZIndex = 25
+	subBtn.Parent = box
+	Instance.new("UICorner", subBtn).CornerRadius = UDim.new(0, 5)
+
+	local addBtn = Instance.new("TextButton")
+	addBtn.Size = UDim2.new(0, 22, 0, 22)
+	addBtn.Position = UDim2.new(1, -27, 0, 24)
+	addBtn.BackgroundColor3 = Color3.fromRGB(65, 42, 98)
+	addBtn.Text = "+"
+	addBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	addBtn.Font = Enum.Font.GothamBold
+	addBtn.TextSize = 13
+	addBtn.ZIndex = 25
+	addBtn.Parent = box
+	Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 5)
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -64, 0, 8)
+	track.Position = UDim2.new(0, 32, 0, 31)
+	track.BackgroundColor3 = Color3.fromRGB(40, 32, 58)
+	track.BorderSizePixel = 0
+	track.ZIndex = 23
+	track.Parent = box
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(math.clamp((currentVal - minVal) / (maxVal - minVal), 0, 1), 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(165, 65, 255)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 24
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local function setVal(newVal)
+		currentVal = math.clamp(math.floor((newVal / stepVal) + 0.5) * stepVal, minVal, maxVal)
+		local ratio = (currentVal - minVal) / (maxVal - minVal)
+		fill.Size = UDim2.new(ratio, 0, 1, 0)
+		lbl.Text = titleText .. ": " .. formatSliderVal(currentVal, stepVal) .. (suffix or "")
+		if onChanged then
+			onChanged(currentVal)
+		end
+	end
+
+	subBtn.Activated:Connect(function() setVal(currentVal - stepVal) end)
+	addBtn.Activated:Connect(function() setVal(currentVal + stepVal) end)
+
+	local sliding = false
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+			setVal(minVal + rel * (maxVal - minVal))
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+			setVal(minVal + rel * (maxVal - minVal))
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = false
+		end
+	end)
+end
+
+local function addBigRangeBox(orderIdx, titleText, minVal, maxVal, currentVal, stepVal, suffix, onChanged)
+	local box = Instance.new("Frame")
+	box.LayoutOrder = orderIdx
+	box.Size = UDim2.new(1, 0, 0, 66)
+	box.BackgroundColor3 = Color3.fromRGB(23, 19, 34)
+	box.BorderSizePixel = 0
+	box.ZIndex = 22
+	box.Parent = SideContent
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+
+	local bStroke = Instance.new("UIStroke", box)
+	bStroke.Color = Color3.fromRGB(145, 55, 235)
+	bStroke.Thickness = 1
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -10, 0, 20)
+	lbl.Position = UDim2.new(0, 6, 0, 2)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titleText .. ": " .. tostring(math.floor(currentVal + 0.5)) .. (suffix or "")
+	lbl.TextColor3 = Color3.fromRGB(240, 235, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10.5
+	lbl.ZIndex = 23
+	lbl.Parent = box
+
+	local subBtn = Instance.new("TextButton")
+	subBtn.Size = UDim2.new(0, 28, 0, 32)
+	subBtn.Position = UDim2.new(0, 6, 0, 27)
+	subBtn.BackgroundColor3 = Color3.fromRGB(75, 45, 115)
+	subBtn.Text = "-"
+	subBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	subBtn.Font = Enum.Font.GothamBold
+	subBtn.TextSize = 16
+	subBtn.ZIndex = 25
+	subBtn.Parent = box
+	Instance.new("UICorner", subBtn).CornerRadius = UDim.new(0, 6)
+
+	local addBtn = Instance.new("TextButton")
+	addBtn.Size = UDim2.new(0, 28, 0, 32)
+	addBtn.Position = UDim2.new(1, -34, 0, 27)
+	addBtn.BackgroundColor3 = Color3.fromRGB(75, 45, 115)
+	addBtn.Text = "+"
+	addBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	addBtn.Font = Enum.Font.GothamBold
+	addBtn.TextSize = 16
+	addBtn.ZIndex = 25
+	addBtn.Parent = box
+	Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 6)
+
+	local hitArea = Instance.new("TextButton")
+	hitArea.Size = UDim2.new(1, -76, 0, 34)
+	hitArea.Position = UDim2.new(0, 38, 0, 26)
+	hitArea.BackgroundTransparency = 1
+	hitArea.Text = ""
+	hitArea.ZIndex = 24
+	hitArea.Parent = box
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, 0, 0, 16)
+	track.Position = UDim2.new(0, 0, 0.5, -8)
+	track.BackgroundColor3 = Color3.fromRGB(40, 32, 58)
+	track.BorderSizePixel = 0
+	track.ZIndex = 23
+	track.Parent = hitArea
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(math.clamp((currentVal - minVal) / (maxVal - minVal), 0, 1), 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(165, 65, 255)
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 24
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local function setVal(newVal)
+		currentVal = math.clamp(math.floor((newVal / stepVal) + 0.5) * stepVal, minVal, maxVal)
+		local ratio = (currentVal - minVal) / (maxVal - minVal)
+		fill.Size = UDim2.new(ratio, 0, 1, 0)
+		lbl.Text = titleText .. ": " .. tostring(currentVal) .. (suffix or "")
+		if onChanged then
+			onChanged(currentVal)
+		end
+	end
+
+	local bigStep = math.max(stepVal, math.floor((maxVal - minVal) / 10))
+	subBtn.Activated:Connect(function() setVal(currentVal - bigStep) end)
+	addBtn.Activated:Connect(function() setVal(currentVal + bigStep) end)
+
+	local sliding = false
+	hitArea.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			local rel = math.clamp((input.Position.X - hitArea.AbsolutePosition.X) / hitArea.AbsoluteSize.X, 0, 1)
+			setVal(minVal + rel * (maxVal - minVal))
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local rel = math.clamp((input.Position.X - hitArea.AbsolutePosition.X) / hitArea.AbsoluteSize.X, 0, 1)
+			setVal(minVal + rel * (maxVal - minVal))
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = false
+		end
+	end)
+end
+
+local function addToggleBox(orderIdx, labelText, initialState, onChanged)
+	local box = Instance.new("Frame")
+	box.LayoutOrder = orderIdx
+	box.Size = UDim2.new(1, 0, 0, 32)
+	box.BackgroundColor3 = Color3.fromRGB(23, 19, 34)
+	box.BorderSizePixel = 0
+	box.ZIndex = 22
+	box.Parent = SideContent
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+
+	local bStroke = Instance.new("UIStroke", box)
+	bStroke.Color = Color3.fromRGB(145, 55, 235)
+	bStroke.Thickness = 1
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -56, 1, 0)
+	lbl.Position = UDim2.new(0, 6, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextColor3 = Color3.fromRGB(240, 235, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 9.5
+	lbl.ZIndex = 23
+	lbl.Parent = box
+
+	local state = initialState
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 44, 0, 22)
+	btn.Position = UDim2.new(1, -48, 0.5, -11)
+	btn.BackgroundColor3 = state and Color3.fromRGB(45, 180, 95) or Color3.fromRGB(175, 45, 65)
+	btn.Text = state and "AÇIK" or "KAPALI"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 9.5
+	btn.ZIndex = 25
+	btn.Parent = box
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+	btn.Activated:Connect(function()
+		state = not state
+		btn.BackgroundColor3 = state and Color3.fromRGB(45, 180, 95) or Color3.fromRGB(175, 45, 65)
+		btn.Text = state and "AÇIK" or "KAPALI"
+		if onChanged then
+			onChanged(state)
+		end
+	end)
+end
+
+local function addModeSwitchBox(orderIdx, titleText, options, currentOption, onChanged)
+	local box = Instance.new("Frame")
+	box.LayoutOrder = orderIdx
+	box.Size = UDim2.new(1, 0, 0, 32)
+	box.BackgroundColor3 = Color3.fromRGB(23, 19, 34)
+	box.BorderSizePixel = 0
+	box.ZIndex = 22
+	box.Parent = SideContent
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+
+	local bStroke = Instance.new("UIStroke", box)
+	bStroke.Color = Color3.fromRGB(145, 55, 235)
+	bStroke.Thickness = 1
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -68, 1, 0)
+	lbl.Position = UDim2.new(0, 6, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titleText
+	lbl.TextColor3 = Color3.fromRGB(240, 235, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 9.5
+	lbl.ZIndex = 23
+	lbl.Parent = box
+
+	local idx = 1
+	for i, opt in ipairs(options) do
+		if opt == currentOption then
+			idx = i
+			break
+		end
+	end
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 56, 0, 22)
+	btn.Position = UDim2.new(1, -60, 0.5, -11)
+	btn.BackgroundColor3 = Color3.fromRGB(125, 45, 215)
+	btn.Text = options[idx]
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 9.5
+	btn.ZIndex = 25
+	btn.Parent = box
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+	btn.Activated:Connect(function()
+		idx = (idx % #options) + 1
+		btn.Text = options[idx]
+		if onChanged then
+			onChanged(options[idx])
+		end
+	end)
+end
+
+local function addColorPickerBox(orderIdx, titlePrefix, currentName, onColorPicked)
+	local box = Instance.new("Frame")
+	box.LayoutOrder = orderIdx
+	box.Size = UDim2.new(1, 0, 0, 54)
+	box.BackgroundColor3 = Color3.fromRGB(23, 19, 34)
+	box.BorderSizePixel = 0
+	box.ZIndex = 22
+	box.Parent = SideContent
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+
+	local bStroke = Instance.new("UIStroke", box)
+	bStroke.Color = Color3.fromRGB(145, 55, 235)
+	bStroke.Thickness = 1
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -10, 0, 18)
+	lbl.Position = UDim2.new(0, 6, 0, 2)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titlePrefix .. ": " .. currentName
+	lbl.TextColor3 = Color3.fromRGB(240, 235, 250)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 10
+	lbl.ZIndex = 23
+	lbl.Parent = box
+
+	local swatchRow = Instance.new("Frame")
+	swatchRow.Size = UDim2.new(1, -10, 0, 24)
+	swatchRow.Position = UDim2.new(0, 5, 0, 24)
+	swatchRow.BackgroundTransparency = 1
+	swatchRow.ZIndex = 23
+	swatchRow.Parent = box
+
+	local grid = Instance.new("UIListLayout")
+	grid.FillDirection = Enum.FillDirection.Horizontal
+	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	grid.VerticalAlignment = Enum.VerticalAlignment.Center
+	grid.Padding = UDim.new(0, 4)
+	grid.Parent = swatchRow
+
+	for _, item in ipairs(PALETTE_COLORS) do
+		local cBtn = Instance.new("TextButton")
+		cBtn.Size = UDim2.new(0, 23, 0, 22)
+		cBtn.BackgroundColor3 = item.color
+		cBtn.Text = ""
+		cBtn.ZIndex = 25
+		cBtn.Parent = swatchRow
+		Instance.new("UICorner", cBtn).CornerRadius = UDim.new(0, 4)
+
+		cBtn.Activated:Connect(function()
+			lbl.Text = titlePrefix .. ": " .. item.name
+			if onColorPicked then
+				onColorPicked(item.color, item.name)
+			end
+		end)
+	end
+end
+
+local function openSideForRow(rowIndex, titleText, builderFunc)
+	if activeSideRow == rowIndex and SidePanel.Visible then
+		SidePanel.Visible = false
+		activeSideRow = nil
+		rebuildSidePanel = nil
+		return
+	end
+	activeSideRow = rowIndex
+	rebuildSidePanel = builderFunc
+	SideTitle.Text = titleText or "AYARLAR"
+	clearSideContent()
+	if builderFunc then
+		builderFunc()
+	end
+	syncSidePosition()
+	SidePanel.Visible = true
+end
+
+local function createFeatureRow(orderIndex, labelText, onToggleMain, sideBuilder)
+	local row = Instance.new("Frame")
+	row.Name = "Row_" .. tostring(orderIndex)
+	row.LayoutOrder = orderIndex
+	row.Size = UDim2.new(1, 0, 0, 25.5)
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.ZIndex = 7
+	row.Parent = RowContainer
+
+	local rStroke = Instance.new("UIStroke", row)
+	rStroke.Color = Color3.fromRGB(150, 55, 240)
+	rStroke.Thickness = 1.2
+
+	local toggleMainBtn = Instance.new("TextButton")
+	toggleMainBtn.Name = "LabelBtn"
+	toggleMainBtn.Size = UDim2.new(1, -28, 1, 0)
+	toggleMainBtn.Position = UDim2.new(0, 0, 0, 0)
+	toggleMainBtn.BackgroundTransparency = 1
+	toggleMainBtn.Text = "  " .. (labelText or "")
+	toggleMainBtn.TextColor3 = Color3.fromRGB(235, 230, 245)
+	toggleMainBtn.TextXAlignment = Enum.TextXAlignment.Left
+	toggleMainBtn.Font = Enum.Font.GothamSemibold
+	toggleMainBtn.TextSize = 10
+	toggleMainBtn.ZIndex = 8
+	toggleMainBtn.Parent = row
+
+	local mainState = false
+	toggleMainBtn.Activated:Connect(function()
+		if not onToggleMain then return end
+		mainState = not mainState
+		toggleMainBtn.TextColor3 = mainState and Color3.fromRGB(95, 255, 150) or Color3.fromRGB(235, 230, 245)
+		onToggleMain(mainState)
+	end)
+
+	local actionBtn = Instance.new("TextButton")
+	actionBtn.Name = "ActionBtn"
+	actionBtn.Size = UDim2.new(0, 20, 0, 19)
+	actionBtn.Position = UDim2.new(1, -23, 0.5, -9.5)
+	actionBtn.BackgroundColor3 = Color3.fromRGB(125, 45, 215)
+	actionBtn.Text = "⚙"
+	actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	actionBtn.Font = Enum.Font.GothamBold
+	actionBtn.TextSize = 11
+	actionBtn.ZIndex = 12
+	actionBtn.Parent = row
+	Instance.new("UICorner", actionBtn).CornerRadius = UDim.new(0, 5)
+
+	actionBtn.Activated:Connect(function()
+		openSideForRow(orderIndex, labelText ~= "" and labelText or ("AYAR " .. tostring(orderIndex)), sideBuilder)
+	end)
+
+	return row, toggleMainBtn, actionBtn
+end
+
+local function buildSilentAimSide()
+	if mm2SilentMode then
+		addToggleBox(1, "MM2 Mod", mm2SilentMode, function(state)
+			mm2SilentMode = state
+			if mm2SilentMode then
+				currentPingMs = measureGamePingMs()
+				computedLagLead = math.clamp((currentPingMs / 1000) + 0.03, 0.03, 0.50)
+				predictionAmount = computedLagLead
+			end
+			if activeSideRow == 2 and SidePanel.Visible then
+				clearSideContent()
+				buildSilentAimSide()
+			end
+		end)
+		return
+	end
+
+	addToggleBox(1, "MM2 Mod", mm2SilentMode, function(state)
+		mm2SilentMode = state
+		if mm2SilentMode then
+			currentPingMs = measureGamePingMs()
+			computedLagLead = math.clamp((currentPingMs / 1000) + 0.03, 0.03, 0.50)
+			predictionAmount = computedLagLead
+		end
+		if activeSideRow == 2 and SidePanel.Visible then
+			clearSideContent()
+			buildSilentAimSide()
+		end
+	end)
+
+	addToggleBox(2, "Tahmin", predictionEnabled, function(state)
+		predictionEnabled = state
+	end)
+
+	addSliderBox(3, "Tahmin", 0.00, 0.50, predictionAmount, 0.01, "", function(val)
+		predictionAmount = val
+	end)
+
+	addToggleBox(4, "Wallbang (Duvar Arkası)", wallbangEnabled, function(state)
+		wallbangEnabled = state
+		if wallbangEnabled then
+			ignoreWalls = false
+		end
+	end)
+
+	addSliderBox(5, "Uzaklık", 25, 1000, maxDistance, 25, "m", function(val)
+		maxDistance = val
+	end)
+
+	addToggleBox(6, "Takım Arkadaşına Odaklan", targetTeammates, function(state)
+		targetTeammates = state
+	end)
+
+	addToggleBox(7, "Duvar Arkasına Odaklanma", ignoreWalls, function(state)
+		ignoreWalls = state
+	end)
+
+	addSliderBox(8, "FOV Genişliği", 30, 320, fovRadius, 5, "px", function(val)
+		fovRadius = val
+		updateFovVisual()
+	end)
+
+	addColorPickerBox(9, "FOV Rengi", fovColorName, function(col, name)
+		fovColor = col
+		fovColorName = name
+		updateFovVisual()
+	end)
+end
+
+-- 1. Satır: Görünmezlik
+createFeatureRow(1, "Görünmezlik", function(active)
+	isUnderground = active
+	if isUnderground then
+		updateUndergroundLoop()
+	else
+		updateUndergroundLoop()
+		popUpToSurface()
+	end
+end, function()
+	addSliderBox(1, "İniş", 0.5, 8.0, sinkDepth, 0.5, "", function(val)
+		sinkDepth = val
+	end)
+	addSliderBox(2, "Kamera", 2.0, 8.0, camHeight, 0.2, "", function(val)
+		camHeight = val
+	end)
+	addToggleBox(3, "Oto Noclip", autoNoclip, function(state)
+		autoNoclip = state
+	end)
+end)
+
+-- 2. Satır: Silent Aim
+createFeatureRow(2, "Silent Aim", function(active)
+	silentAimEnabled = active
+	updateFovVisual()
+end, buildSilentAimSide)
+
+-- 3. Satır: Hitbox
+createFeatureRow(3, "Hitbox", function(active)
+	hitboxEnabled = active
+	if hitboxEnabled then
+		applyHitboxes()
+	else
+		restoreAllHitboxes()
+	end
+end, function()
+	addColorPickerBox(1, "Hitbox Rengi", hitboxColorName, function(col, name)
+		hitboxColor = col
+		hitboxColorName = name
+		if hitboxEnabled then applyHitboxes() end
+	end)
+
+	addBigRangeBox(2, "Saydamlık", 0, 100, hitboxTransparency, 1, "%", function(val)
+		hitboxTransparency = val
+		if hitboxEnabled then applyHitboxes() end
+	end)
+
+	addBigRangeBox(3, "Boyut", 1, 100, hitboxSize, 1, "", function(val)
+		hitboxSize = val
+		if hitboxEnabled then applyHitboxes() end
+	end)
+end)
+
+-- 4. Satır: MM2 Silah Kap
+createFeatureRow(4, "Silah Kap", function(active)
+	autoGrabGunEnabled = active
+	if autoGrabGunEnabled and not shouldSkipGunGrab() then
+		grabGunAndReturn()
+	end
+end, function()
+	addToggleBox(1, "Oto Silah Kap (0.1s)", autoGrabGunEnabled, function(state)
+		autoGrabGunEnabled = state
+		if autoGrabGunEnabled and not shouldSkipGunGrab() then
+			grabGunAndReturn()
+		end
+	end)
+	addToggleBox(2, "Katilken Silah Alma", skipGunWhenMurderer, function(state)
+		skipGunWhenMurderer = state
+	end)
+end)
+
+-- 5. Satır: ESP
+createFeatureRow(5, "ESP", function(active)
+	espEnabled = active
+	if not espEnabled then
+		clearAllEspBoxes()
+	end
+end, function()
+	addToggleBox(1, "Takım Arkadaşı Göster", espShowTeammates, function(state)
+		espShowTeammates = state
+	end)
+	addToggleBox(2, "MM2 Rol (M/K/Y)", espMm2Roles, function(state)
+		espMm2Roles = state
+	end)
+	addSliderBox(3, "ESP Mesafe", 50, 1500, espMaxDistance, 25, "m", function(val)
+		espMaxDistance = val
+	end)
+	addColorPickerBox(4, "Kutu Rengi", espColorName, function(col, name)
+		espColor = col
+		espColorName = name
+	end)
+end)
+
+-- 6. Satır: iPad View
+createFeatureRow(6, "iPad View", function(active)
+	ipadViewEnabled = active
+	if not ipadViewEnabled and Workspace.CurrentCamera then
+		Workspace.CurrentCamera.FieldOfView = defaultFov
+	else
+		updateIpadView()
+	end
+end, function()
+	addSliderBox(1, "FOV", 70, 120, ipadFov, 1, "", function(val)
+		ipadFov = val
+		if ipadViewEnabled then
+			updateIpadView()
+		end
+	end)
+end)
+
+-- 7. Satır: Gece Görüşü
+createFeatureRow(7, "Gece Görüşü", function(active)
+	nightVisionEnabled = active
+	applyNightVision(nightVisionEnabled)
+end, function()
+	addSliderBox(1, "Parlaklık", 1.0, 5.0, nightVisionBoost, 0.2, "", function(val)
+		nightVisionBoost = val
+		if nightVisionEnabled then
+			applyNightVision(true)
+		end
+	end)
+end)
+
+-- 8. Satır: Auto Coin (MM2)
+createFeatureRow(8, "Auto Coin", function(active)
+	autoCoinEnabled = active
+	if not autoCoinEnabled then
+		stopCoinFlight()
+		clearCoinEsp()
+	end
+end, function()
+	addModeSwitchBox(1, "Toplama Modu", { "Uçarak", "TP" }, coinMode, function(selected)
+		coinMode = selected
+		if coinMode == "TP" then
+			stopCoinFlight()
+		end
+	end)
+
+	addSliderBox(2, "Uçuş Hızı", 10, 150, coinFlySpeed, 2, "", function(val)
+		coinFlySpeed = val
+	end)
+
+	addSliderBox(3, "TP Hızı (Gecikme)", 0.05, 1.50, coinTpDelay, 0.05, "s", function(val)
+		coinTpDelay = val
+	end)
+
+	addToggleBox(4, "Coin Göster & Uzaklık", coinShowEsp, function(state)
+		coinShowEsp = state
+		if not coinShowEsp then
+			clearCoinEsp()
+		end
+	end)
+end)
+
+-- 9. Satır: MM2 Bıçak Fırlatma Hitbox'u
+createFeatureRow(9, "Bıçak Hitbox", function(active)
+	knifeHitboxEnabled = active
+	if knifeHitboxEnabled then
+		applyKnifeHitboxes()
+	else
+		restoreAllKnifeHitboxes()
+	end
+end, function()
+	addColorPickerBox(1, "Bıçak Rengi", knifeHitboxColorName, function(col, name)
+		knifeHitboxColor = col
+		knifeHitboxColorName = name
+		if knifeHitboxEnabled then applyKnifeHitboxes() end
+	end)
+
+	addBigRangeBox(2, "Saydamlık", 0, 100, knifeHitboxTransparency, 1, "%", function(val)
+		knifeHitboxTransparency = val
+		if knifeHitboxEnabled then applyKnifeHitboxes() end
+	end)
+
+	addBigRangeBox(3, "Boyut", 1, 60, knifeHitboxSize, 1, "", function(val)
+		knifeHitboxSize = val
+		if knifeHitboxEnabled then applyKnifeHitboxes() end
+	end)
+end)
+
+-- 10. Satır: Boş
+createFeatureRow(10, "", nil, nil)
+
+-- Pembe "Menü" tuşu menüyü açıp kapatır
+PinkMenuBtn.Activated:Connect(function()
+	isMenuOpen = not isMenuOpen
+	MainFrame.Visible = isMenuOpen
+	if not isMenuOpen then
+		SidePanel.Visible = false
+	elseif activeSideRow then
+		syncSidePosition()
+		SidePanel.Visible = true
+	end
+end)
+
+SideCloseBtn.Activated:Connect(function()
+	SidePanel.Visible = false
+	activeSideRow = nil
+	rebuildSidePanel = nil
+end)
